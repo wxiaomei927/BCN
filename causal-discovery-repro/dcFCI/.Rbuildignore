@@ -1,0 +1,5 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+simulations
+tmp
+data_example2
