@@ -1,0 +1,8 @@
+{
+ "name": "causcale_nl_4",
+ "source": "CauScale official generator, sigmoid_add mechanism",
+ "n_rows": 1000,
+ "n_nodes": 100,
+ "n_edges_dag": 421,
+ "graph": 4
+}

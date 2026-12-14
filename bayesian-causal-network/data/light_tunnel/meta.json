@@ -1,0 +1,7 @@
+{
+ "name": "light_tunnel",
+ "source": "Causal Chamber light tunnel, standard configuration",
+ "n_rows": 3000,
+ "n_nodes": 20,
+ "n_edges_dag": 39
+}

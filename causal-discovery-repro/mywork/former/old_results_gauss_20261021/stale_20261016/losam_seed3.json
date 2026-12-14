@@ -1,0 +1,1 @@
+{"shd": 17, "shd_skel": 13, "dir_err": 4, "n_edges_est": 35, "n_edges_true": 22, "prec": 0.6286, "rec": 1.0, "f1": 0.7719, "runtime": 75.04313731193542, "seed": 3}

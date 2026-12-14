@@ -1,0 +1,1 @@
+{"shd": 44, "shd_skel": 24, "dir_err": 20, "n_edges_est": 27, "n_edges_true": 39, "prec": 0.7778, "rec": 0.5385, "f1": 0.6364, "runtime": 324.05467987060547, "method": "sdcd", "seed": 7, "dataset": "lt", "n_samples": 3000, "n_nodes": 20}

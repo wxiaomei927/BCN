@@ -1,0 +1,1 @@
+{"shd": 70, "shd_skel": 46, "dir_err": 24, "n_edges_est": 51, "n_edges_true": 39, "prec": 0.4314, "rec": 0.5641, "f1": 0.4889, "runtime": 265.3325824737549, "method": "losam", "seed": 2, "dataset": "lt", "n_samples": 3000, "n_nodes": 20}

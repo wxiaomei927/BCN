@@ -1,0 +1,21 @@
+# 每台机器不同，远程电脑 clone 后按迁移清单第 4 节自己写
+**/paths.local.json
+
+# 实验结果，跑完按迁移清单第 8 节单独带回来
+**/results/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 方法源码里自带的嵌套 git 仓库，不作为子模块提交
+**/.git/
+**/.github/
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+desktop.ini

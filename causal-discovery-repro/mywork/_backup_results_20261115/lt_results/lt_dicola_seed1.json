@@ -1,0 +1,1 @@
+{"shd_skel": 36, "prec": 0.5714, "rec": 0.3077, "f1": 0.4, "n_edges_est": 21, "n_edges_true": 39, "runtime": 0.16114044189453125, "method": "dicola", "seed": 1, "dataset": "lt", "n_samples": 3000, "n_nodes": 20, "pythonhashseed": "1"}

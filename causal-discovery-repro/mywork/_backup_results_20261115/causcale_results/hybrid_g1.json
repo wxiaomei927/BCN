@@ -1,0 +1,1 @@
+{"shd": 1586, "shd_skel": 1353, "dir_err": 233, "n_edges_est": 1604, "n_edges_true": 391, "prec": 0.2001, "rec": 0.821, "f1": 0.3218, "runtime": 798.0697498321533, "method": "hybrid", "graph": 1, "seed": 1, "dataset": "causcale", "n_samples": 1000, "n_nodes": 100, "pythonhashseed": "1"}

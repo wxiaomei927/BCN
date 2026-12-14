@@ -1,0 +1,16 @@
+﻿method,graph,status
+lges,1,失败或超时
+lges,2,失败或超时
+lges,3,同方法失败过多，未运行
+lges,4,同方法失败过多，未运行
+lges,5,同方法失败过多，未运行
+lges_safe,1,失败或超时
+lges_safe,2,失败或超时
+lges_safe,3,同方法失败过多，未运行
+lges_safe,4,同方法失败过多，未运行
+lges_safe,5,同方法失败过多，未运行
+losam,1,失败或超时
+losam,2,失败或超时
+losam,3,同方法失败过多，未运行
+losam,4,同方法失败过多，未运行
+losam,5,同方法失败过多，未运行

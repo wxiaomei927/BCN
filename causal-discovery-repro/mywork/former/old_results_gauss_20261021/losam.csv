@@ -1,0 +1,3 @@
+method,seed,shd,shd_skel,dir_err,prec,rec,f1,runtime_sec
+losam,1,10,6,4,0.5714,1.0,0.7273,20.7
+losam,2,2,2,0,0.8,1.0,0.8889,16.6
