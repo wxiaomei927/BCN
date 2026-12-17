@@ -1,0 +1,21 @@
+{
+  "data_dir": "G:\\我的云端硬盘\\BCN\\bayesian-causal-network\\data\\light_tunnel",
+  "method": "hybrid",
+  "seed": 2,
+  "runtime": 105.88801980018616,
+  "n_nodes": 20,
+  "n_rows": 3000,
+  "shd": 30.0,
+  "shd_skel": 28.0,
+  "dir_err": 2.0,
+  "n_edges_est": 33.0,
+  "n_edges_true": 39.0,
+  "prec": 0.6667,
+  "rec": 0.5641,
+  "f1": 0.6111,
+  "missing": 17.0,
+  "extra": 11.0,
+  "reversed": 0.0,
+  "lost_directed": 0.0,
+  "status": "ok"
+}

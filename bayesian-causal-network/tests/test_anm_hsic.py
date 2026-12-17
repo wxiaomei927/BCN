@@ -14,15 +14,17 @@ Verified properties:
 
 from __future__ import annotations
 
+import os
 import sys
 
 import numpy as np
 import torch
 
-sys.path.insert(0, r"D:\code\bayesian-causal-network")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bcn.anm import BatchedMaskedMLP, MaskedMLP, NeuralANM
 from bcn.hsic import gaussian_kernel, hsic_statistic, local_independence, median_bandwidth
+from bcn.pruning import cv_backward_prune, cv_forward_recover, eq14_acyclic_orient
 
 
 def test_gmm_constraints() -> None:
@@ -213,6 +215,93 @@ def test_batched_mlp_matches_per_node() -> None:
     print("[ok] batched regressor matches the per-node reference implementation")
 
 
+def test_batched_mlp_skip_masking() -> None:
+    """Linear skip connection respects parent mask and matches forward_node."""
+    d, hidden, m = 5, 10, 30
+    g = torch.Generator().manual_seed(31)
+    x = torch.randn(m, d, dtype=torch.float64, generator=g)
+    graph = torch.zeros(d, d, dtype=torch.float64)
+    graph[0, 2] = 1.0
+    graph[1, 2] = 1.0
+    graph[2, 4] = 1.0
+
+    mlp = BatchedMaskedMLP(d, hidden, seed=7, use_skip=True)
+    got = mlp(x, graph)
+    for j in range(d):
+        one = mlp.forward_node(x, graph, j)
+        assert torch.allclose(one, got[:, j], atol=1e-12), f"skip forward_node mismatch at {j}"
+
+    # Perturbing non-parents of node 2 (nodes 3 and 4) must not affect node 2.
+    x2 = x.clone()
+    x2[:, 3] += 50.0
+    x2[:, 4] -= 50.0
+    got2 = mlp(x2, graph)
+    assert torch.allclose(got[:, 2], got2[:, 2], atol=1e-12), "skip connection leaked non-parent input"
+    print("[ok] batched skip regressor masks non-parents and matches forward_node")
+
+
+def test_cv_backward_prune_removes_shortcut() -> None:
+    """Stage-3 K-fold CV Vuong pruning drops a redundant shortcut while keeping true chain edges."""
+    rng = np.random.default_rng(42)
+    n = 600
+    x0 = rng.normal(size=n)
+    x1 = np.tanh(1.2 * x0) + 0.5 * x0 + rng.uniform(-0.3, 0.3, size=n)
+    x2 = np.tanh(1.2 * x1) - 0.6 * x1 + rng.uniform(-0.3, 0.3, size=n)
+    x = np.column_stack([x0, x1, x2])
+    x = (x - x.mean(axis=0)) / x.std(axis=0)
+
+    # Initial DAG contains true chain 0 -> 1 -> 2 plus redundant shortcut 0 -> 2.
+    g_in = np.array([
+        [0.0, 1.0, 1.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0],
+    ], dtype=np.float64)
+    g_out = cv_backward_prune(x, g_in, k_folds=5, threshold=2.5,
+                              use_gmm=True, hidden=16, steps=100, seed=0)
+    assert g_out[0, 1] == 1.0 and g_out[1, 2] == 1.0, f"true edges dropped: {g_out}"
+    assert g_out[0, 2] == 0.0, f"redundant shortcut 0->2 was not pruned: {g_out}"
+    print("[ok] Stage-3 CV Vuong pruning removes redundant shortcut and retains true chain")
+
+
+def test_eq14_acyclic_orient_fixes_reversal() -> None:
+    """Stage-3 Eq.(14) acyclic orientation flips reversed nonlinear edge Y -> X to X -> Y."""
+    rng = np.random.default_rng(7)
+    n = 400
+    x0 = rng.normal(size=n)
+    x1 = x0 ** 2 + 0.3 * rng.normal(size=n)
+    x = np.column_stack([x0, x1])
+    x = (x - x.mean(axis=0)) / x.std(axis=0)
+
+    g_rev = np.array([[0.0, 0.0], [1.0, 0.0]], dtype=np.float64)
+    g_out = eq14_acyclic_orient(x, g_rev, lam_c=0.05, hsic_ref=0.01,
+                                k_folds=5, use_gmm=True, hidden=16, steps=100,
+                                margin=0.005, seed=0)
+    assert g_out[0, 1] == 1.0 and g_out[1, 0] == 0.0, f"failed to fix reversal: {g_out}"
+    print("[ok] Stage-3 Eq.(14) acyclic orientation corrects reversed nonlinear edge")
+
+
+def test_cv_forward_recover_recovers_missing_parent() -> None:
+    """Stage-3 forward recovery restores a missing nonlinear parent without adding noise edges."""
+    rng = np.random.default_rng(19)
+    n = 600
+    x0 = rng.normal(size=n)
+    x1 = rng.normal(size=n)
+    x2 = np.tanh(1.2 * x0) + 0.8 * x1 + rng.uniform(-0.25, 0.25, size=n)
+    x3 = rng.normal(size=n)  # independent noise node
+    x = np.column_stack([x0, x1, x2, x3])
+    x = (x - x.mean(axis=0)) / x.std(axis=0)
+
+    # Initial DAG has 0 -> 2, misses true parent 1 -> 2; rho orders 0,1,3 before 2.
+    g_in = np.zeros((4, 4), dtype=np.float64)
+    g_in[0, 2] = 1.0
+    rho = np.array([2.0, 1.5, -1.0, 1.0], dtype=np.float64)
+    g_out = cv_forward_recover(x, g_in, rho=rho, k_folds=5, threshold=3.5,
+                               use_gmm=True, hidden=16, steps=100, seed=0)
+    assert g_out[0, 2] == 1.0 and g_out[1, 2] == 1.0, f"missing parent 1->2 not recovered: {g_out}"
+    assert g_out[3, 2] == 0.0, f"independent noise edge 3->2 wrongly added: {g_out}"
+    print("[ok] Stage-3 forward recovery restores missing parent and rejects noise")
+
+
 def main() -> None:
     test_gmm_constraints()
     test_residual_masking()
@@ -221,6 +310,10 @@ def main() -> None:
     test_local_penalty_prefers_correct_direction()
     test_nll_decreases_with_training()
     test_batched_mlp_matches_per_node()
+    test_batched_mlp_skip_masking()
+    test_cv_backward_prune_removes_shortcut()
+    test_eq14_acyclic_orient_fixes_reversal()
+    test_cv_forward_recover_recovers_missing_parent()
     print("\nall CPD checks passed")
 
 

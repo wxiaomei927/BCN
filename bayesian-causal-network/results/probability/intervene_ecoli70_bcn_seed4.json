@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "ate_rmse": 0.3285056343504097,
+  "n_targets": 22,
+  "n_effects": 406,
+  "note": "",
+  "seed": 4,
+  "structure": "bcn",
+  "graph": "ecoli70_bcn_seed4_graph.npy"
+}

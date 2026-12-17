@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 11.624349378550846,
+  "residual_tc": 1.1751974946779167,
+  "n_edges_est": 98,
+  "graph": "losam_seed1_graph.npy"
+}

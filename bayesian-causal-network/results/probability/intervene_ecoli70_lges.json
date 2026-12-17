@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "graph_type": "cpdag_extended",
+  "ate_rmse": 0.3167277734356777,
+  "n_targets": 22,
+  "n_effects": 406,
+  "note": "经 Dor-Tarsi 一致 DAG 扩展（同马尔可夫等价类）",
+  "graph": "lges_graph.npy"
+}

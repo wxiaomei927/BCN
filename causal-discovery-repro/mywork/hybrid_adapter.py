@@ -39,7 +39,7 @@ import sys
 
 import numpy as np
 
-REPOS = r'D:\code\causal-discovery-repro'
+REPOS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HYBRID_DIR = os.path.join(REPOS, 'hybrid-discovery', 'Hybrid Discovery Code')
 
 # 官方 CI 检验换成 Fisher-Z 的原因见本文件顶部说明 (2)。

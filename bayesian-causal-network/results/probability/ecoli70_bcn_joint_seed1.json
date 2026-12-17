@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 13.181479147734915,
+  "residual_tc": 4.8806541380359425,
+  "n_edges_est": 136,
+  "seed": 1,
+  "graph": "ecoli70_bcn_seed1_graph.npy"
+}

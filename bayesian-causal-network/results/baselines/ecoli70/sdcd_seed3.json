@@ -1,0 +1,21 @@
+{
+  "data_dir": "G:\\我的云端硬盘\\BCN\\bayesian-causal-network\\data\\ecoli70",
+  "method": "sdcd",
+  "seed": 3,
+  "runtime": 69.41613960266113,
+  "n_nodes": 46,
+  "n_rows": 1000,
+  "shd": 49.0,
+  "shd_skel": 24.0,
+  "dir_err": 25.0,
+  "n_edges_est": 66.0,
+  "n_edges_true": 70.0,
+  "prec": 0.8485,
+  "rec": 0.8,
+  "f1": 0.8235,
+  "missing": 14.0,
+  "extra": 10.0,
+  "reversed": 5.0,
+  "lost_directed": 0.0,
+  "status": "ok"
+}

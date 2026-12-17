@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 13.058421021395883,
+  "residual_tc": 2.384509196307423,
+  "n_edges_est": 78,
+  "graph": "light_tunnel_W_dag.npy"
+}

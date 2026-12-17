@@ -1,0 +1,15 @@
+{
+  "data_dir": "G:\\我的云端硬盘\\BCN\\bayesian-causal-network\\data\\causcale_nl_3",
+  "method": "dicola",
+  "seed": 3,
+  "runtime": 7.503829479217529,
+  "n_nodes": 100,
+  "n_rows": 1000,
+  "shd_skel": 252.0,
+  "prec": 0.9045,
+  "rec": 0.4358,
+  "f1": 0.5882,
+  "n_edges_est": 199.0,
+  "n_edges_true": 413.0,
+  "status": "ok"
+}

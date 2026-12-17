@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "ate_rmse": 0.06994649561855447,
+  "n_targets": 22,
+  "n_effects": 406,
+  "note": "",
+  "structure": "truth",
+  "graph": "ecoli70_W_dag.npy"
+}

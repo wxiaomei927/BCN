@@ -14,17 +14,24 @@ parameter groups are then updated synchronously, Eq.19.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import time
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
 
-from .anm import NeuralANM, gaussian_mle_nll
-from .hsic import local_independence, median_bandwidth
+from .anm import NeuralANM, gaussian_mle_nll, gaussian_mle_nll_per_node
+from .hsic import (
+    local_independence,
+    local_independence_per_node,
+    median_bandwidth,
+    pairwise_sq_1d,
+)
 from .structure import (
     build_graph,
     edge_log_prob,
     log_q_rho,
+    order_positions,
     sample_edges,
     sample_order,
 )
@@ -98,6 +105,39 @@ class BCNConfig:
     order_loss: str = "dense"
     # Weight of the ordering advantage relative to the edge advantage.
     order_loss_weight: float = 1.0
+    # Optional variance-reduction and calibration switches (defaults preserve
+    # the original baseline behaviour; enabled via configs/tuned.json once
+    # validated on the independent tuning set).
+    screen_fc2_l2: float = 0.0
+    screen_proximal: bool = False
+    screen_cosine_lr: bool = False
+    screen_skip: bool = False
+    screen_hidden: int = 0
+    use_skip: bool = False
+    node_level_rloo: bool = False
+    local_order_rloo: bool = False
+    symmetric_beta: bool = False
+    per_node_hsic_bw: bool = False
+    unbiased_hsic: bool = True
+    warmup_steps: int = 0
+    cosine_lr: bool = False
+    cpd_cosine_only: bool = False
+    val_split: float = 0.0
+    cpd_weight_decay: float = 0.0
+    cpd_group_l1: float = 0.0
+    cpd_fc2_l2: float = 0.0
+    beta_clamp: float = 0.0
+    pl_tau_end: float = 1.0
+    pl_tau_delay: float = 0.0
+    active_order_thr: float = 0.0
+    forward_only_threshold: bool = False
+    calib_prune_tstat: float = 0.0
+    calib_prune_folds: int = 5
+    calib_prune_steps: int = 120
+    calib_orient: bool = False
+    calib_orient_margin: float = 0.005
+    calib_fwd_tstat: float = 0.0
+    n_restarts: int = 1
 
     def tag(self) -> str:
         """Short name of the configuration, used for result files."""
@@ -130,6 +170,7 @@ class BCNModel:
     anm: NeuralANM
     edges: List[Tuple[int, int]] = field(default_factory=list)
     config: Optional[BCNConfig] = None
+    stage_times: Dict[str, float] = field(default_factory=dict)
 
     def to_numpy_graph(self) -> np.ndarray:
         return self.graph
@@ -171,6 +212,59 @@ def _single_graph_loss(
     return loss
 
 
+def _per_node_graph_loss(
+    x: torch.Tensor,
+    graph_t: torch.Tensor,
+    anm: NeuralANM,
+    cfg: BCNConfig,
+    bandwidth: Optional[torch.Tensor],
+    sq_x: Optional[torch.Tensor],
+) -> torch.Tensor:
+    """Node-wise decomposition of Eq.14: l_j(Pa_G(j)) for j = 0..d-1, shape (d,).
+
+    Summing over j recovers Eq.14's single-graph loss l(G). Evaluating per-node
+    losses lets edge beta_{i->j} take its Rao-Blackwellized leave-one-out
+    advantage solely from node j (since nodes v != j are independent of B_ij),
+    cutting gradient variance by O(d) while remaining strictly unbiased.
+    """
+    residuals = anm.residuals(x, graph_t)
+    if cfg.use_gmm:
+        nll_vec = anm.nll_from_residuals(residuals)
+    else:
+        nll_vec = gaussian_mle_nll_per_node(residuals)
+
+    loss_vec = nll_vec
+    if cfg.use_sparse_penalty:
+        d = x.shape[1]
+        loss_vec = loss_vec + cfg.lam_s * (graph_t.sum(dim=0) + cfg.epsilon / d)
+    if cfg.use_local_hsic and cfg.lam_c > 0.0:
+        if cfg.per_node_hsic_bw:
+            local_vec = local_independence_per_node(
+                x, graph_t, residuals, sq_x=sq_x, unbiased=cfg.unbiased_hsic
+            )
+            loss_vec = loss_vec + cfg.lam_c * local_vec / cfg.hsic_ref
+        else:
+            local = local_independence(x, graph_t, residuals, bandwidth)
+            scale = nll_vec.sum().detach().abs().clamp_min(1e-6)
+            loss_vec = loss_vec + (cfg.lam_c * scale * local / cfg.hsic_ref) / x.shape[1]
+    return loss_vec
+
+
+def _build_graph_tensor(
+    d: int,
+    src_idx: torch.Tensor,
+    dst_idx: torch.Tensor,
+    b: torch.Tensor,
+    perm: torch.Tensor,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Vectorized G = C * B * M(pi) as a float64 tensor plus edge direction mask."""
+    pos = order_positions(perm)
+    m_k = (pos[src_idx] < pos[dst_idx]).to(torch.float64)
+    g = torch.zeros((d, d), dtype=torch.float64)
+    g[src_idx, dst_idx] = b * m_k
+    return g, m_k
+
+
 def train(
     x: np.ndarray,
     cfg: BCNConfig,
@@ -179,15 +273,70 @@ def train(
 ) -> BCNModel:
     """Run the joint learning of Eq.14-19 and return the calibrated model.
 
-    Args:
-        x: observations of shape (n, d).
-        cfg: hyperparameters and ablation switches.
-        c_mask: the screening mask C; when None it is computed from the data.
-        verbose: print a short progress line every 50 rounds.
-
-    Returns:
-        BCNModel with the extracted graph G* and the calibrated CPD parameters.
+    When cfg.n_restarts > 1 (and not cfg.two_stage), runs M independent
+    variational trajectories (particles) and selects the acyclic model with
+    the lowest unsupervised Eq.(14) out-of-fold score on x.
     """
+    if cfg.n_restarts > 1 and not cfg.two_stage:
+        from copy import copy
+        from .pruning import eq14_oof_graph_score
+
+        x_np = np.asarray(x, dtype=np.float64)
+        lam_s_eff = cfg.lam_s if cfg.use_sparse_penalty else 0.0
+        lam_c_eff = cfg.lam_c if cfg.use_local_hsic else 0.0
+        shared_cache: Dict = {}
+
+        best_model: Optional[BCNModel] = None
+        best_score = float("inf")
+        tot_times = {"screening": 0.0, "joint": 0.0, "pruning": 0.0, "calibration": 0.0}
+
+        for m in range(cfg.n_restarts):
+            sub_cfg = copy(cfg)
+            sub_cfg.n_restarts = 1
+            sub_cfg.seed = cfg.seed * 100 + m
+            cand = _train_single(x_np, sub_cfg, c_mask=c_mask, verbose=verbose,
+                                 cv_cache=shared_cache, cv_seed=cfg.seed)
+            for k in tot_times:
+                tot_times[k] += cand.stage_times.get(k, 0.0)
+            t_sc0 = time.perf_counter()
+            sc = eq14_oof_graph_score(
+                x_np,
+                cand.graph,
+                lam_s=lam_s_eff,
+                lam_c=lam_c_eff,
+                hsic_ref=cfg.hsic_ref,
+                k_folds=cfg.calib_prune_folds,
+                use_gmm=cfg.use_gmm,
+                hidden=min(cfg.hidden, 16),
+                n_components=cfg.n_components,
+                steps=cfg.calib_prune_steps,
+                seed=cfg.seed,
+                cache=shared_cache,
+            )
+            dt_sc = time.perf_counter() - t_sc0
+            tot_times["pruning"] += dt_sc
+            tot_times["calibration"] += dt_sc
+            if sc < best_score:
+                best_score = sc
+                best_model = cand
+
+        assert best_model is not None
+        best_model.config = cfg
+        best_model.stage_times = {k: round(v, 4) for k, v in tot_times.items()}
+        return best_model
+
+    return _train_single(x, cfg, c_mask=c_mask, verbose=verbose)
+
+
+def _train_single(
+    x: np.ndarray,
+    cfg: BCNConfig,
+    c_mask: Optional[np.ndarray] = None,
+    verbose: bool = False,
+    cv_cache: Optional[Dict] = None,
+    cv_seed: Optional[int] = None,
+) -> BCNModel:
+    """Single-trajectory joint learning of Eq.14-19 and calibration."""
     from .screening import allowed_edges, screen
 
     if cfg.torch_threads > 0:
@@ -205,15 +354,22 @@ def train(
         cfg.steps = max(cfg.steps, cfg.steps_per_dim * d)
 
     # Step 1: Eq.2-3, build the symmetric sparse sampling mask C.
+    t_screen0 = time.perf_counter()
     if c_mask is None and cfg.use_screening:
-        c_mask, _ = screen(x_np, cfg.lam_g, cfg.gamma, cfg.hidden,
+        s_hidden = cfg.screen_hidden if cfg.screen_hidden > 0 else cfg.hidden
+        c_mask, _ = screen(x_np, cfg.lam_g, cfg.gamma, s_hidden,
                            cfg.screen_steps, cfg.screen_lr, cfg.seed,
-                           quantile=cfg.screen_quantile or None)
+                           quantile=cfg.screen_quantile or None,
+                           fc2_l2=cfg.screen_fc2_l2,
+                           proximal=cfg.screen_proximal,
+                           cosine_lr=cfg.screen_cosine_lr,
+                           use_skip=cfg.screen_skip)
     elif c_mask is None:
         c_mask = np.ones((d, d), dtype=np.float64)
         np.fill_diagonal(c_mask, 0.0)
     c_mask = np.asarray(c_mask, dtype=np.float64)
     np.fill_diagonal(c_mask, 0.0)
+    t_screen = time.perf_counter() - t_screen0
 
     edges = allowed_edges(c_mask)
     if not edges:
@@ -227,120 +383,526 @@ def train(
     beta = torch.full((len(edges),), float(np.log(cfg.init_prob / (1 - cfg.init_prob))),
                       dtype=torch.float64, requires_grad=True)
     anm = NeuralANM(d=d, hidden=cfg.hidden, n_components=cfg.n_components,
-                     sigma_min=cfg.sigma_min, seed=cfg.seed + 17)
+                     sigma_min=cfg.sigma_min, seed=cfg.seed + 17,
+                     use_skip=cfg.use_skip)
 
-    opt_cpd = torch.optim.Adam(anm.parameters(), lr=cfg.lr_cpd)
+    if cfg.cpd_weight_decay > 0.0:
+        opt_cpd = torch.optim.Adam([
+            {"params": anm.mlp.parameters(), "weight_decay": cfg.cpd_weight_decay},
+            {"params": anm.gmm.parameters(), "weight_decay": 0.0},
+        ], lr=cfg.lr_cpd)
+    else:
+        opt_cpd = torch.optim.Adam(anm.parameters(), lr=cfg.lr_cpd)
     opt_struct = torch.optim.Adam([rho, beta], lr=cfg.lr_struct)
 
     # The two-stage variant learns the graph first and only then fits the CPDs.
     if cfg.two_stage:
         return _train_two_stage(x_np, x_t, cfg, c_mask, edges, rho, beta, anm, gen)
 
-    for t in range(cfg.steps):
-        # Step 4: draw a mini-batch without replacement.
-        idx = torch.randperm(n, generator=gen)[:cfg.batch_size]
-        batch = x_t[idx]
+    t_joint0 = time.perf_counter()
 
-        # Step 5: sample R candidate graphs.
-        perms, bs, graphs = [], [], []
-        for _ in range(cfg.n_samples):
-            perm = sample_order(rho.detach(), generator=gen)
-            b = sample_edges(beta.detach(), edges, generator=gen)
-            g = build_graph(c_mask, b, edges, perm)
-            perms.append(perm)
-            bs.append(b)
-            graphs.append(torch.as_tensor(g, dtype=torch.float64))
+    use_enhanced = (
+        cfg.node_level_rloo
+        or cfg.local_order_rloo
+        or cfg.symmetric_beta
+        or cfg.per_node_hsic_bw
+        or cfg.warmup_steps > 0
+        or cfg.cosine_lr
+        or cfg.cpd_cosine_only
+        or cfg.val_split > 0.0
+        or cfg.cpd_group_l1 > 0.0
+        or cfg.cpd_fc2_l2 > 0.0
+        or cfg.beta_clamp > 0.0
+        or cfg.pl_tau_end != 1.0
+        or cfg.active_order_thr > 0.0
+    )
 
-        # Step 6: evaluate the single-graph loss of every sample.
-        bandwidth = median_bandwidth(batch)
-        losses = torch.stack([
-            _single_graph_loss(batch, g, anm, cfg, bandwidth, len(edges))
-            for g in graphs
-        ])
-
-        # Step 7a: Eq.17, RLOO advantage. The advantage factor is a constant
-        # with respect to both parameter groups, so it is detached here.
-        if cfg.use_rloo:
-            baseline = (losses.sum() - losses) / (cfg.n_samples - 1)
+    if use_enhanced:
+        if cfg.val_split > 0.0:
+            perm_rows = torch.randperm(n, generator=gen)
+            n_val = max(32, int(round(n * cfg.val_split)))
+            x_val = x_t[perm_rows[:n_val]]
+            x_tr = x_t[perm_rows[n_val:]]
         else:
-            baseline = losses.mean()
-        advantage = (losses - baseline).detach()
+            x_tr = x_t
+            x_val = x_t
 
-        # Step 7b: Eq.16, CPD parameter gradient. The advantage factor is a
-        # constant with respect to the CPD parameters, so the graph sample is
-        # detached from it and the same losses serve both purposes.
-        opt_cpd.zero_grad(set_to_none=True)
-        sum(losses).backward()
-        cpd_grads = {name: p.grad.detach().clone()
-                     for name, p in anm.named_parameters()}
+        n_tr = x_tr.shape[0]
+        n_val = x_val.shape[0]
+        src_idx = torch.tensor([i for i, _ in edges], dtype=torch.long)
+        dst_idx = torch.tensor([j for _, j in edges], dtype=torch.long)
+        edge_lookup = {e: idx for idx, e in enumerate(edges)}
+        rev_idx = torch.tensor([edge_lookup.get((j, i), idx)
+                                for idx, (i, j) in enumerate(edges)], dtype=torch.long)
+        ones_b = torch.ones(len(edges), dtype=torch.float64)
+        c_mask_t = torch.as_tensor(c_mask, dtype=torch.float64)
+        a_c = torch.as_tensor(np.eye(d, dtype=np.float64) + c_mask, dtype=torch.float64)
 
-        # Step 7c: structure gradient.
-        opt_struct.zero_grad(set_to_none=True)
-        rho.grad = torch.zeros_like(rho)
-        beta.grad = torch.zeros_like(beta)
+        if cfg.symmetric_beta:
+            # Share one edge-existence logit per undirected pair {u, v} in C;
+            # direction is strictly determined by M(pi). Every sampled permutation
+            # satisfies M_uv + M_vu = 1, so 100% of samples inform beta_pair and
+            # flipping a reversed edge never loses its learned edge probability.
+            pair_list = []
+            pair_map = {}
+            pair_of_list = []
+            for i, j in edges:
+                key = (i, j) if i < j else (j, i)
+                if key not in pair_map:
+                    pair_map[key] = len(pair_list)
+                    pair_list.append(key)
+                pair_of_list.append(pair_map[key])
+            pair_u = torch.tensor([u for u, _ in pair_list], dtype=torch.long)
+            pair_v = torch.tensor([v for _, v in pair_list], dtype=torch.long)
+            pair_of = torch.tensor(pair_of_list, dtype=torch.long)
+            init_logit = float(np.log(cfg.init_prob / (1 - cfg.init_prob)))
+            beta_pair = torch.full((len(pair_list),), init_logit,
+                                   dtype=torch.float64, requires_grad=True)
+            opt_struct = torch.optim.Adam([rho, beta_pair], lr=cfg.lr_struct)
 
-        # The advantage for the ordering parameter is measured on its own. On
-        # the sparse sample the advantage is dominated by how many true edges
-        # the draw happened to contain, and that part does not depend on the
-        # ordering at all, so the ordering signal is a small difference between
-        # large numbers and the ordering drifts. On the oriented candidate graph
-        # every pair is present in the direction the ordering gives it, so the
-        # edge set is identical within a round and the loss difference comes
-        # from the orientation alone.
-        if cfg.order_loss == "dense":
-            dense_graphs = [
-                torch.as_tensor(build_graph(c_mask, torch.ones(len(edges)),
-                                             edges, perm), dtype=torch.float64)
-                for perm in perms
-            ]
-            dense_losses = torch.stack([
-                _single_graph_loss(batch, g, anm, cfg, bandwidth, len(edges))
-                for g in dense_graphs
-            ])
-            if cfg.use_rloo:
-                dense_baseline = (dense_losses.sum() - dense_losses) / (cfg.n_samples - 1)
+        joint_steps = max(cfg.steps - cfg.warmup_steps, 1)
+
+        for t in range(cfg.steps):
+            if (cfg.cosine_lr or cfg.cpd_cosine_only) and t >= cfg.warmup_steps:
+                frac = (t - cfg.warmup_steps) / max(joint_steps - 1, 1)
+                decay = 0.1 + 0.9 * 0.5 * (1.0 + np.cos(np.pi * frac))
+                if cfg.cosine_lr:
+                    for pg in opt_struct.param_groups:
+                        pg["lr"] = cfg.lr_struct * decay
+                for pg in opt_cpd.param_groups:
+                    pg["lr"] = cfg.lr_cpd * decay
+
+            if cfg.pl_tau_end > 0.0 and cfg.pl_tau_end != 1.0 and t >= cfg.warmup_steps:
+                delay_steps = int(round(cfg.pl_tau_delay * joint_steps))
+                if t - cfg.warmup_steps < delay_steps:
+                    tau = 1.0
+                else:
+                    eff_span = max(joint_steps - delay_steps - 1, 1)
+                    frac_tau = (t - cfg.warmup_steps - delay_steps) / eff_span
+                    tau = cfg.pl_tau_end + (1.0 - cfg.pl_tau_end) * 0.5 * (1.0 + np.cos(np.pi * frac_tau))
             else:
-                dense_baseline = dense_losses.mean()
-            order_advantage = (dense_losses - dense_baseline).detach()
-        else:
-            order_advantage = advantage
+                tau = 1.0
 
-        for k in range(cfg.n_samples):
-            log_q = log_q_rho(rho, perms[k]) + edge_log_prob(beta, bs[k], edges)
-            grads = torch.autograd.grad(log_q, [rho, beta], retain_graph=False)
-            rho.grad += (cfg.order_loss_weight * order_advantage[k]
-                         * grads[0] / cfg.n_samples)
-            beta.grad += advantage[k] * grads[1] / cfg.n_samples
+            idx_tr = torch.randperm(n_tr, generator=gen)[:min(cfg.batch_size, n_tr)]
+            batch_tr = x_tr[idx_tr]
 
-        # The sparsity term of Eq.14 is written on the edge count of the sampled
-        # graph, which is a constant with respect to psi and therefore reaches
-        # the structure gradient only through the advantage factor. With the
-        # expected edge count instead, the term has a gradient of its own,
-        # lambda_s * p (1 - p) for every candidate edge.
-        if cfg.use_sparse_penalty and cfg.sparse_on_expectation:
-            p = torch.sigmoid(beta)
-            beta.grad += cfg.lam_s * p * (1.0 - p)
+            perms, bs, b_pairs, graphs, masks = [], [], [], [], []
+            rho_scaled_det = rho.detach() / tau
+            for _ in range(cfg.n_samples):
+                perm = sample_order(rho_scaled_det, generator=gen)
+                if cfg.symmetric_beta:
+                    bp = sample_edges(beta_pair.detach(), pair_list, generator=gen)
+                    b = bp[pair_of]
+                    b_pairs.append(bp)
+                else:
+                    b = sample_edges(beta.detach(), edges, generator=gen)
+                g_t, m_k = _build_graph_tensor(d, src_idx, dst_idx, b, perm)
+                perms.append(perm)
+                bs.append(b)
+                graphs.append(g_t)
+                masks.append(m_k)
 
-        # Step 8: Eq.19, synchronous update of both parameter groups.
-        for name, p in anm.named_parameters():
-            p.grad = cpd_grads[name]
-        opt_cpd.step()
-        opt_struct.step()
+            # During warmup, pre-train the Neural ANM under q_{psi_0}(G|C) before
+            # structure updates begin so true nonlinear parents are not pruned
+            # while the MLP weights are still random.
+            if t < cfg.warmup_steps:
+                opt_cpd.zero_grad(set_to_none=True)
+                nll_sum = torch.zeros((), dtype=torch.float64)
+                for g_t in graphs:
+                    resid = anm.residuals(batch_tr, g_t)
+                    if cfg.use_gmm:
+                        nll_sum = nll_sum + anm.nll_from_residuals(resid).sum()
+                    else:
+                        nll_sum = nll_sum + gaussian_mle_nll_per_node(resid).sum()
+                warm_loss = nll_sum / cfg.n_samples
+                if cfg.cpd_group_l1 > 0.0:
+                    warm_loss = warm_loss + cfg.cpd_group_l1 * anm.mlp.parent_group_norms(c_mask_t).sum()
+                if cfg.cpd_fc2_l2 > 0.0:
+                    warm_loss = warm_loss + cfg.cpd_fc2_l2 * (anm.mlp.w2 ** 2).sum()
+                warm_loss.backward()
+                opt_cpd.step()
+                continue
 
-        if verbose and (t + 1) % 50 == 0:
-            print(f"  round {t + 1:4d}  loss {losses.mean().item():.4f}  "
-                  f"edges {int(sum(g.sum().item() for g in graphs) / cfg.n_samples):.1f}")
+            if cfg.val_split > 0.0:
+                idx_val = torch.randperm(n_val, generator=gen)[:min(cfg.batch_size, n_val)]
+                batch_val = x_val[idx_val]
+            else:
+                batch_val = batch_tr
 
-    # Step 9: extract G* by Eq.20 and calibrate the CPD parameters.
+            bw_tr = None if cfg.per_node_hsic_bw else median_bandwidth(batch_tr)
+            sq_tr = (pairwise_sq_1d(batch_tr)
+                     if (cfg.use_local_hsic and cfg.lam_c > 0.0 and cfg.per_node_hsic_bw)
+                     else None)
+            tr_node_losses = torch.stack([
+                _per_node_graph_loss(batch_tr, g, anm, cfg, bw_tr, sq_tr)
+                for g in graphs
+            ])
+
+            # Step 7b: Eq.16, average CPD parameter gradient over R samples.
+            opt_cpd.zero_grad(set_to_none=True)
+            cpd_obj = tr_node_losses.sum() / cfg.n_samples
+            if cfg.cpd_group_l1 > 0.0:
+                cpd_obj = cpd_obj + cfg.cpd_group_l1 * anm.mlp.parent_group_norms(c_mask_t).sum()
+            if cfg.cpd_fc2_l2 > 0.0:
+                cpd_obj = cpd_obj + cfg.cpd_fc2_l2 * (anm.mlp.w2 ** 2).sum()
+            cpd_obj.backward()
+            cpd_grads = {name: (p.grad.detach().clone() if p.grad is not None else None)
+                         for name, p in anm.named_parameters()}
+
+            # Evaluate structure losses on validation split (or reuse train losses).
+            if cfg.val_split > 0.0:
+                with torch.no_grad():
+                    bw_val = None if cfg.per_node_hsic_bw else median_bandwidth(batch_val)
+                    sq_val = pairwise_sq_1d(batch_val) if (cfg.use_local_hsic and cfg.per_node_hsic_bw) else None
+                    val_node_losses = torch.stack([
+                        _per_node_graph_loss(batch_val, g, anm, cfg, bw_val, sq_val)
+                        for g in graphs
+                    ])
+            else:
+                bw_val = bw_tr
+                sq_val = sq_tr
+                val_node_losses = tr_node_losses.detach()
+
+            # Step 7c: structure gradient.
+            opt_struct.zero_grad(set_to_none=True)
+            rho.grad = torch.zeros_like(rho)
+
+            if cfg.symmetric_beta:
+                beta_pair.grad = torch.zeros_like(beta_pair)
+                p_pair = torch.sigmoid(beta_pair.detach())
+                p_cur = p_pair[pair_of]
+                if cfg.node_level_rloo:
+                    if cfg.use_rloo:
+                        node_base = (val_node_losses.sum(dim=0, keepdim=True) - val_node_losses) / (cfg.n_samples - 1)
+                    else:
+                        # Standard REINFORCE without baseline (b = 0). A batch-mean
+                        # baseline equals (R-1)/R times RLOO and is absorbed by Adam.
+                        node_base = torch.zeros_like(val_node_losses)
+                    node_adv = (val_node_losses - node_base).detach()
+                    for k in range(cfg.n_samples):
+                        pos_k = order_positions(perms[k])
+                        u_first = pos_k[pair_u] < pos_k[pair_v]
+                        adv_pair = torch.where(u_first, node_adv[k, pair_v], node_adv[k, pair_u])
+                        beta_pair.grad += (adv_pair * (b_pairs[k] - p_pair)) / cfg.n_samples
+                else:
+                    val_totals = val_node_losses.sum(dim=1)
+                    base = (val_totals.sum() - val_totals) / (cfg.n_samples - 1) if cfg.use_rloo else torch.zeros_like(val_totals)
+                    adv = (val_totals - base).detach()
+                    for k in range(cfg.n_samples):
+                        beta_pair.grad += adv[k] * (b_pairs[k] - p_pair) / cfg.n_samples
+                if cfg.use_sparse_penalty and cfg.sparse_on_expectation:
+                    beta_pair.grad += cfg.lam_s * p_pair * (1.0 - p_pair)
+            else:
+                beta.grad = torch.zeros_like(beta)
+                p_cur = torch.sigmoid(beta.detach())
+                if cfg.node_level_rloo:
+                    if cfg.use_rloo:
+                        node_base = (val_node_losses.sum(dim=0, keepdim=True) - val_node_losses) / (cfg.n_samples - 1)
+                    else:
+                        # Standard REINFORCE without baseline (b = 0). A batch-mean
+                        # baseline equals (R-1)/R times RLOO and is absorbed by Adam.
+                        node_base = torch.zeros_like(val_node_losses)
+                    node_adv = (val_node_losses - node_base).detach()
+                    for k in range(cfg.n_samples):
+                        beta.grad += (node_adv[k, dst_idx] * masks[k] * (bs[k] - p_cur)) / cfg.n_samples
+                else:
+                    val_totals = val_node_losses.sum(dim=1)
+                    if cfg.use_rloo:
+                        base = (val_totals.sum() - val_totals) / (cfg.n_samples - 1)
+                    else:
+                        base = torch.zeros_like(val_totals)
+                    adv = (val_totals - base).detach()
+                    for k in range(cfg.n_samples):
+                        beta.grad += adv[k] * (bs[k] - p_cur) / cfg.n_samples
+                if cfg.use_sparse_penalty and cfg.sparse_on_expectation:
+                    p = torch.sigmoid(beta)
+                    beta.grad += cfg.lam_s * p * (1.0 - p)
+
+            if cfg.order_loss == "dense":
+                with torch.no_grad():
+                    if cfg.active_order_thr > 0.0:
+                        p_sym = torch.maximum(p_cur, p_cur[rev_idx])
+                        active_b = (p_sym >= cfg.active_order_thr).to(torch.float64)
+                        if active_b.sum().item() < 2.0:
+                            active_b = ones_b
+                    else:
+                        active_b = ones_b
+                    dense_graphs = [
+                        _build_graph_tensor(d, src_idx, dst_idx, active_b, perm)[0]
+                        for perm in perms
+                    ]
+                    order_node_losses = torch.stack([
+                        _per_node_graph_loss(batch_val, g, anm, cfg, bw_val, sq_val)
+                        for g in dense_graphs
+                    ])
+            else:
+                active_b = ones_b
+                order_node_losses = val_node_losses
+
+            if cfg.local_order_rloo:
+                # Exact Rao-Blackwellized Plackett-Luce gradient: by Gumbel-Max
+                # independence, node v not in N_C(u) U {u} has parent set
+                # independent of rho_u, so E[l_v * d log q / d rho_u] = 0.
+                if cfg.order_loss == "dense" and cfg.active_order_thr > 0.0:
+                    a_ord = torch.eye(d, dtype=torch.float64)
+                    a_ord[src_idx, dst_idx] = active_b
+                    a_ord = torch.maximum(a_ord, a_ord.t())
+                else:
+                    a_ord = a_c
+                loc_losses = order_node_losses @ a_ord.t()
+                if cfg.use_rloo:
+                    loc_base = (loc_losses.sum(dim=0, keepdim=True) - loc_losses) / (cfg.n_samples - 1)
+                else:
+                    loc_base = torch.zeros_like(loc_losses)
+                local_order_adv = (loc_losses - loc_base).detach()
+                for k in range(cfg.n_samples):
+                    g_rho = torch.autograd.grad(log_q_rho(rho / tau, perms[k]), [rho], retain_graph=False)[0]
+                    rho.grad += cfg.order_loss_weight * local_order_adv[k] * g_rho / cfg.n_samples
+            else:
+                order_totals = order_node_losses.sum(dim=1)
+                if cfg.use_rloo:
+                    order_base = (order_totals.sum() - order_totals) / (cfg.n_samples - 1)
+                else:
+                    order_base = torch.zeros_like(order_totals)
+                order_advantage = (order_totals - order_base).detach()
+                for k in range(cfg.n_samples):
+                    g_rho = torch.autograd.grad(log_q_rho(rho / tau, perms[k]), [rho], retain_graph=False)[0]
+                    rho.grad += cfg.order_loss_weight * order_advantage[k] * g_rho / cfg.n_samples
+
+            # Step 8: Eq.19, synchronous update of both parameter groups.
+            for name, p in anm.named_parameters():
+                p.grad = cpd_grads[name]
+            opt_cpd.step()
+            opt_struct.step()
+            if cfg.beta_clamp > 0.0 and (t - cfg.warmup_steps) < int(0.75 * joint_steps):
+                with torch.no_grad():
+                    if cfg.symmetric_beta:
+                        beta_pair.clamp_(-cfg.beta_clamp, cfg.beta_clamp)
+                    else:
+                        beta.clamp_(-cfg.beta_clamp, cfg.beta_clamp)
+
+            if verbose and (t + 1) % 50 == 0:
+                print(f"  round {t + 1:4d}  loss {val_node_losses.sum(dim=1).mean().item():.4f}  "
+                      f"edges {int(sum(g.sum().item() for g in graphs) / cfg.n_samples):.1f}")
+
+        if cfg.symmetric_beta:
+            beta = beta_pair.detach()[pair_of]
+    else:
+        for t in range(cfg.steps):
+            # Step 4: draw a mini-batch without replacement.
+            idx = torch.randperm(n, generator=gen)[:cfg.batch_size]
+            batch = x_t[idx]
+
+            # Step 5: sample R candidate graphs.
+            perms, bs, graphs = [], [], []
+            for _ in range(cfg.n_samples):
+                perm = sample_order(rho.detach(), generator=gen)
+                b = sample_edges(beta.detach(), edges, generator=gen)
+                g = build_graph(c_mask, b, edges, perm)
+                perms.append(perm)
+                bs.append(b)
+                graphs.append(torch.as_tensor(g, dtype=torch.float64))
+
+            # Step 6: evaluate the single-graph loss of every sample.
+            bandwidth = median_bandwidth(batch)
+            losses = torch.stack([
+                _single_graph_loss(batch, g, anm, cfg, bandwidth, len(edges))
+                for g in graphs
+            ])
+
+            # Step 7a: Eq.17, RLOO advantage. The advantage factor is a constant
+            # with respect to both parameter groups, so it is detached here.
+            if cfg.use_rloo:
+                baseline = (losses.sum() - losses) / (cfg.n_samples - 1)
+            else:
+                baseline = torch.zeros_like(losses)
+            advantage = (losses - baseline).detach()
+
+            # Step 7b: Eq.16, CPD parameter gradient. The advantage factor is a
+            # constant with respect to the CPD parameters, so the graph sample is
+            # detached from it and the same losses serve both purposes.
+            opt_cpd.zero_grad(set_to_none=True)
+            sum(losses).backward()
+            cpd_grads = {name: (p.grad.detach().clone() if p.grad is not None else None)
+                         for name, p in anm.named_parameters()}
+
+            # Step 7c: structure gradient.
+            opt_struct.zero_grad(set_to_none=True)
+            rho.grad = torch.zeros_like(rho)
+            beta.grad = torch.zeros_like(beta)
+
+            if cfg.order_loss == "dense":
+                with torch.no_grad():
+                    dense_graphs = [
+                        torch.as_tensor(build_graph(c_mask, torch.ones(len(edges)),
+                                                     edges, perm), dtype=torch.float64)
+                        for perm in perms
+                    ]
+                    dense_losses = torch.stack([
+                        _single_graph_loss(batch, g, anm, cfg, bandwidth, len(edges))
+                        for g in dense_graphs
+                    ])
+                    if cfg.use_rloo:
+                        dense_baseline = (dense_losses.sum() - dense_losses) / (cfg.n_samples - 1)
+                    else:
+                        dense_baseline = torch.zeros_like(dense_losses)
+                    order_advantage = (dense_losses - dense_baseline).detach()
+            else:
+                order_advantage = advantage
+
+            for k in range(cfg.n_samples):
+                log_q = log_q_rho(rho, perms[k]) + edge_log_prob(beta, bs[k], edges)
+                grads = torch.autograd.grad(log_q, [rho, beta], retain_graph=False)
+                rho.grad += (cfg.order_loss_weight * order_advantage[k]
+                             * grads[0] / cfg.n_samples)
+                beta.grad += advantage[k] * grads[1] / cfg.n_samples
+
+            if cfg.use_sparse_penalty and cfg.sparse_on_expectation:
+                p = torch.sigmoid(beta)
+                beta.grad += cfg.lam_s * p * (1.0 - p)
+
+            # Step 8: Eq.19, synchronous update of both parameter groups.
+            for name, p in anm.named_parameters():
+                p.grad = cpd_grads[name]
+            opt_cpd.step()
+            opt_struct.step()
+            if cfg.beta_clamp > 0.0 and (t - cfg.warmup_steps) < int(0.75 * joint_steps):
+                with torch.no_grad():
+                    if cfg.symmetric_beta:
+                        beta_pair.clamp_(-cfg.beta_clamp, cfg.beta_clamp)
+                    else:
+                        beta.clamp_(-cfg.beta_clamp, cfg.beta_clamp)
+
+            if verbose and (t + 1) % 50 == 0:
+                print(f"  round {t + 1:4d}  loss {losses.mean().item():.4f}  "
+                      f"edges {int(sum(g.sum().item() for g in graphs) / cfg.n_samples):.1f}")
+
+    t_joint = time.perf_counter() - t_joint0
+
+    # Step 9: extract G* by Eq.20, optionally prune redundant edges via
+    # calibration-stage K-fold CV Vuong test, and calibrate CPD parameters.
+    t_calib0 = time.perf_counter()
     graph_star = extract_graph(rho.detach(), beta.detach(), c_mask, edges, cfg.kappa,
-                               cfg.keep_top, cfg.adaptive_threshold)
+                               cfg.keep_top, cfg.adaptive_threshold,
+                               forward_only=cfg.forward_only_threshold)
+
+    t_prune = 0.0
+    if cfg.calib_prune_tstat > 0.0 and cfg.use_sparse_penalty and cfg.lam_s > 0.0:
+        from .pruning import cv_backward_prune, cv_forward_recover, eq14_acyclic_orient
+        t_pr0 = time.perf_counter()
+        cache = cv_cache if cv_cache is not None else {}
+        fold_seed = cfg.seed if cv_seed is None else cv_seed
+        lam_c_eff = cfg.lam_c if cfg.use_local_hsic else 0.0
+        graph_star = cv_backward_prune(
+            x_np,
+            graph_star,
+            k_folds=cfg.calib_prune_folds,
+            threshold=cfg.calib_prune_tstat,
+            use_gmm=cfg.use_gmm,
+            hidden=min(cfg.hidden, 16),
+            n_components=cfg.n_components,
+            steps=cfg.calib_prune_steps,
+            seed=fold_seed,
+            cache=cache,
+        )
+        if cfg.calib_orient:
+            graph_star = eq14_acyclic_orient(
+                x_np,
+                graph_star,
+                lam_c=lam_c_eff,
+                hsic_ref=cfg.hsic_ref,
+                k_folds=cfg.calib_prune_folds,
+                use_gmm=cfg.use_gmm,
+                hidden=min(cfg.hidden, 16),
+                n_components=cfg.n_components,
+                steps=cfg.calib_prune_steps,
+                margin=cfg.calib_orient_margin,
+                seed=fold_seed,
+                cache=cache,
+            )
+            graph_star = cv_backward_prune(
+                x_np,
+                graph_star,
+                k_folds=cfg.calib_prune_folds,
+                threshold=cfg.calib_prune_tstat,
+                use_gmm=cfg.use_gmm,
+                hidden=min(cfg.hidden, 16),
+                n_components=cfg.n_components,
+                steps=cfg.calib_prune_steps,
+                seed=fold_seed,
+                cache=cache,
+            )
+        if cfg.calib_fwd_tstat > 0.0:
+            graph_star = cv_forward_recover(
+                x_np,
+                graph_star,
+                rho=rho.detach().numpy(),
+                c_mask=c_mask,
+                k_folds=cfg.calib_prune_folds,
+                threshold=cfg.calib_fwd_tstat,
+                top_k_pred=5,
+                max_add_per_node=2,
+                use_gmm=cfg.use_gmm,
+                hidden=min(cfg.hidden, 16),
+                n_components=cfg.n_components,
+                steps=cfg.calib_prune_steps,
+                seed=fold_seed,
+                cache=cache,
+            )
+            graph_star = cv_backward_prune(
+                x_np,
+                graph_star,
+                k_folds=cfg.calib_prune_folds,
+                threshold=cfg.calib_prune_tstat,
+                use_gmm=cfg.use_gmm,
+                hidden=min(cfg.hidden, 16),
+                n_components=cfg.n_components,
+                steps=cfg.calib_prune_steps,
+                seed=fold_seed,
+                cache=cache,
+            )
+            if cfg.calib_orient:
+                graph_star = eq14_acyclic_orient(
+                    x_np,
+                    graph_star,
+                    lam_c=lam_c_eff,
+                    hsic_ref=cfg.hsic_ref,
+                    k_folds=cfg.calib_prune_folds,
+                    use_gmm=cfg.use_gmm,
+                    hidden=min(cfg.hidden, 16),
+                    n_components=cfg.n_components,
+                    steps=cfg.calib_prune_steps,
+                    margin=cfg.calib_orient_margin,
+                    seed=fold_seed,
+                    cache=cache,
+                )
+                graph_star = cv_backward_prune(
+                    x_np,
+                    graph_star,
+                    k_folds=cfg.calib_prune_folds,
+                    threshold=cfg.calib_prune_tstat,
+                    use_gmm=cfg.use_gmm,
+                    hidden=min(cfg.hidden, 16),
+                    n_components=cfg.n_components,
+                    steps=cfg.calib_prune_steps,
+                    seed=fold_seed,
+                    cache=cache,
+                )
+        t_prune = time.perf_counter() - t_pr0
 
     # Fixed graph, pure NLL calibration for T_cal steps.
+    # Use full-batch updates when n <= 4096 to avoid mini-batch GMM scale
+    # collapse on deterministic/low-noise physical variables; does not alter
+    # the already-extracted acyclic structure graph_star.
     graph_t = torch.as_tensor(graph_star, dtype=torch.float64)
     opt_calib = torch.optim.Adam(anm.parameters(), lr=cfg.lr_calib)
+    full_batch_calib = n <= 4096
     for _ in range(cfg.calib_steps):
-        idx = torch.randperm(n, generator=gen)[:cfg.batch_size]
-        batch = x_t[idx]
+        if full_batch_calib:
+            batch = x_t
+        else:
+            idx = torch.randperm(n, generator=gen)[:cfg.batch_size]
+            batch = x_t[idx]
         opt_calib.zero_grad(set_to_none=True)
         if cfg.use_gmm:
             loss = anm.total_nll(batch, graph_t)
@@ -348,6 +910,7 @@ def train(
             loss = gaussian_mle_nll(batch, graph_t, anm)
         loss.backward()
         opt_calib.step()
+    t_calib = time.perf_counter() - t_calib0
 
     return BCNModel(
         graph=graph_star,
@@ -356,6 +919,12 @@ def train(
         anm=anm,
         edges=edges,
         config=cfg,
+        stage_times={
+            "screening": round(t_screen, 4),
+            "joint": round(t_joint, 4),
+            "pruning": round(t_prune, 4),
+            "calibration": round(t_calib, 4),
+        },
     )
 
 
@@ -392,6 +961,7 @@ def extract_graph(
     kappa: float,
     keep_top: int = 0,
     adaptive: bool = False,
+    forward_only: bool = False,
 ) -> np.ndarray:
     """Eq.20: G*_ij = C_ij * 1[sigmoid(beta*_ij) > kappa] * M_ij(pi*).
 
@@ -416,7 +986,14 @@ def extract_graph(
         rank = np.argsort(-p)[:keep_top]
         selected = {int(k) for k in rank}
     else:
-        thr = _adaptive_threshold(p) if adaptive else kappa
+        if adaptive:
+            if forward_only:
+                fwd_idx = [k for k, (i, j) in enumerate(edges) if pos[i] < pos[j]]
+                thr = _adaptive_threshold(p[fwd_idx]) if fwd_idx else kappa
+            else:
+                thr = _adaptive_threshold(p)
+        else:
+            thr = kappa
         selected = {k for k in range(len(edges)) if p[k] > thr}
 
     for k, (i, j) in enumerate(edges):
@@ -478,7 +1055,8 @@ def _train_two_stage(
         opt_struct.step()
 
     graph_star = extract_graph(rho.detach(), beta.detach(), c_mask, edges, cfg.kappa,
-                               cfg.keep_top, cfg.adaptive_threshold)
+                               cfg.keep_top, cfg.adaptive_threshold,
+                               forward_only=cfg.forward_only_threshold)
     graph_t = torch.as_tensor(graph_star, dtype=torch.float64)
 
     opt_calib = torch.optim.Adam(anm.parameters(), lr=cfg.lr_calib)

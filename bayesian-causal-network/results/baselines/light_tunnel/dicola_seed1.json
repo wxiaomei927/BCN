@@ -1,0 +1,15 @@
+{
+  "data_dir": "G:\\我的云端硬盘\\BCN\\bayesian-causal-network\\data\\light_tunnel",
+  "method": "dicola",
+  "seed": 1,
+  "runtime": 1.3569934368133545,
+  "n_nodes": 20,
+  "n_rows": 3000,
+  "shd_skel": 37.0,
+  "prec": 0.55,
+  "rec": 0.2821,
+  "f1": 0.3729,
+  "n_edges_est": 20.0,
+  "n_edges_true": 39.0,
+  "status": "ok"
+}

@@ -24,28 +24,43 @@ import torch.nn as nn
 class _GroupLassoMLP(nn.Module):
     """Single-hidden-layer regressor with a group-lasso penalty on first-layer input weights."""
 
-    def __init__(self, d: int, hidden: int, seed: int) -> None:
+    def __init__(self, d: int, hidden: int, seed: int, use_skip: bool = False) -> None:
         super().__init__()
+        self.use_skip = use_skip
         gen = torch.Generator().manual_seed(seed)
         self.fc1 = nn.Linear(d, hidden, dtype=torch.float64)
         self.fc2 = nn.Linear(hidden, 1, dtype=torch.float64)
+        if use_skip:
+            self.skip = nn.Linear(d, 1, bias=False, dtype=torch.float64)
+        else:
+            self.skip = None
         with torch.no_grad():
             for layer in (self.fc1, self.fc2):
                 bound = 1.0 / np.sqrt(layer.in_features)
                 layer.weight.uniform_(-bound, bound, generator=gen)
                 layer.bias.uniform_(-bound, bound, generator=gen)
+            if self.skip is not None:
+                bound = 1.0 / np.sqrt(d)
+                self.skip.weight.uniform_(-bound, bound, generator=gen)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc2(torch.tanh(self.fc1(x))).squeeze(-1)
+        out = self.fc2(torch.tanh(self.fc1(x))).squeeze(-1)
+        if self.skip is not None:
+            out = out + self.skip(x).squeeze(-1)
+        return out
 
     def group_norms(self) -> torch.Tensor:
         """L2 norm of the first-layer weight group of each input variable.
 
         fc1.weight has shape (hidden, d_input), so the groups of one input
         variable are the rows across the hidden units and the norm runs over
-        that axis.
+        that axis. When a linear skip is enabled, its scalar weight joins the
+        same variable's group vector.
         """
-        return self.fc1.weight.norm(dim=0)
+        if self.skip is None:
+            return self.fc1.weight.norm(dim=0)
+        sq = (self.fc1.weight ** 2).sum(dim=0) + self.skip.weight.squeeze(0) ** 2
+        return torch.sqrt(sq + 1e-12)
 
 
 def _fit_one_target(
@@ -56,6 +71,10 @@ def _fit_one_target(
     steps: int,
     lr: float,
     seed: int,
+    fc2_l2: float = 0.0,
+    proximal: bool = False,
+    cosine_lr: bool = False,
+    use_skip: bool = False,
 ) -> Tuple[np.ndarray, float]:
     """Fit the local regressor for one target and return its weight-group norms.
 
@@ -71,18 +90,45 @@ def _fit_one_target(
     x_in = x[:, keep]
     y = x[:, target]
 
-    model = _GroupLassoMLP(len(keep), hidden, seed + target)
+    model = _GroupLassoMLP(len(keep), hidden, seed + target, use_skip=use_skip)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
 
-    for _ in range(steps):
-        opt.zero_grad(set_to_none=True)
-        pred = model(x_in)
-        sq_err = ((pred - y) ** 2).mean()
-        penalty = model.group_norms().sum()
-        loss = sq_err + lam_g * penalty
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        opt.step()
+    if proximal:
+        for step in range(steps):
+            # Cosine LR decay from lr to 0.1 * lr so proximal shrinkage settles crisply.
+            cur_lr = lr * (0.1 + 0.9 * 0.5 * (1.0 + np.cos(np.pi * step / max(steps - 1, 1))))
+            for pg in opt.param_groups:
+                pg["lr"] = cur_lr
+            opt.zero_grad(set_to_none=True)
+            pred = model(x_in)
+            sq_err = ((pred - y) ** 2).mean()
+            loss = sq_err
+            if fc2_l2 > 0.0:
+                loss = loss + fc2_l2 * (model.fc2.weight ** 2).sum()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
+            opt.step()
+            # Exact proximal group soft-thresholding on first-layer input groups.
+            with torch.no_grad():
+                norms = model.fc1.weight.norm(dim=0).clamp_min(1e-12)
+                shrink = (1.0 - (cur_lr * lam_g) / norms).clamp_min(0.0)
+                model.fc1.weight.mul_(shrink.unsqueeze(0))
+    else:
+        for step in range(steps):
+            if cosine_lr:
+                cur_lr = lr * (0.05 + 0.95 * 0.5 * (1.0 + np.cos(np.pi * step / max(steps - 1, 1))))
+                for pg in opt.param_groups:
+                    pg["lr"] = cur_lr
+            opt.zero_grad(set_to_none=True)
+            pred = model(x_in)
+            sq_err = ((pred - y) ** 2).mean()
+            penalty = model.group_norms().sum()
+            loss = sq_err + lam_g * penalty
+            if fc2_l2 > 0.0:
+                loss = loss + fc2_l2 * (model.fc2.weight ** 2).sum()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            opt.step()
 
     with torch.no_grad():
         norms = model.group_norms().cpu().numpy()
@@ -103,6 +149,10 @@ def screen(
     seed: int = 0,
     device: Optional[str] = None,
     quantile: Optional[float] = None,
+    fc2_l2: float = 0.0,
+    proximal: bool = False,
+    cosine_lr: bool = False,
+    use_skip: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Run the per-target group-lasso screening and build the symmetric mask C.
 
@@ -121,6 +171,10 @@ def screen(
             keeps a smaller share of the pairs as the dimension grows, while a
             quantile keeps the same share and therefore transfers between data
             sets of different size.
+        fc2_l2: optional L2 regularisation on the output layer weights to stop
+            the second layer from rescaling away the first-layer group penalty.
+        proximal: when True, applies exact proximal group soft-thresholding with
+            cosine LR decay so irrelevant input groups collapse cleanly to zero.
 
     Returns:
         (C, S): the symmetric sampling mask of shape (d, d) and the raw screen S.
@@ -134,7 +188,9 @@ def screen(
     all_norms: List[np.ndarray] = []
 
     for j in range(d):
-        norms, _ = _fit_one_target(x_t, j, lam_g, hidden, steps, lr, seed)
+        norms, _ = _fit_one_target(x_t, j, lam_g, hidden, steps, lr, seed,
+                                   fc2_l2=fc2_l2, proximal=proximal,
+                                   cosine_lr=cosine_lr, use_skip=use_skip)
         # The regressor for target j sees X_-j, so the group norms are indexed by
         # the remaining variables in their original order.
         keep = [i for i in range(d) if i != j]

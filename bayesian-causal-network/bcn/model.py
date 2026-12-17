@@ -65,6 +65,7 @@ def sample_intervention(
     order = topological_order(truncated)
     x = torch.zeros(n_samples, d, dtype=torch.float64)
     graph_t = torch.as_tensor(truncated, dtype=torch.float64)
+    rng = np.random.default_rng(seed)
 
     for node in order:
         if node in targets:
@@ -72,12 +73,13 @@ def sample_intervention(
             continue
         mean = anm.mlp.forward_node(x, graph_t, node)
         resid = torch.randn(n_samples, dtype=torch.float64, generator=gen)
-        x[:, node] = mean + _gmm_sample(anm.gmm, node, resid)
+        x[:, node] = mean + _gmm_sample(anm.gmm, node, resid, rng=rng)
 
     return x.numpy()
 
 
-def _gmm_sample(gmm, node: int, unit: torch.Tensor) -> torch.Tensor:
+def _gmm_sample(gmm, node: int, unit: torch.Tensor,
+                rng: Optional[np.random.Generator] = None) -> torch.Tensor:
     """Draw one noise sample per row from the GMM of a node.
 
     A component is chosen from the mixture weights and the value is perturbed by
@@ -89,7 +91,10 @@ def _gmm_sample(gmm, node: int, unit: torch.Tensor) -> torch.Tensor:
 
     probs = w.detach().numpy()
     probs = probs / probs.sum()
-    pick = np.random.choice(len(probs), size=unit.shape[0], p=probs)
+    if rng is None:
+        pick = np.random.choice(len(probs), size=unit.shape[0], p=probs)
+    else:
+        pick = rng.choice(len(probs), size=unit.shape[0], p=probs)
     comp = torch.as_tensor(pick, dtype=torch.long)
     return mu[comp] + sigma[comp] * unit
 
@@ -144,26 +149,47 @@ def residual_total_correlation(model, x: np.ndarray, max_samples: int = 2000) ->
     return total
 
 
-def _mutual_information(a: np.ndarray, b: np.ndarray, bins: int = 20) -> float:
-    """Mutual information between two continuous variables from a histogram estimate."""
-    a = (a - a.mean()) / (a.std() + 1e-12)
-    b = (b - b.mean()) / (b.std() + 1e-12)
-    edges_a = np.linspace(-3.0, 3.0, bins + 1)
-    edges_b = np.linspace(-3.0, 3.0, bins + 1)
-    ha, _ = np.histogram(a, bins=edges_a)
-    hb, _ = np.histogram(b, bins=edges_b)
-    ha = ha.astype(float)
-    hb = hb.astype(float)
-    joint, _, _ = np.histogram2d(a, b, bins=[edges_a, edges_b])
+def _mutual_information(a: np.ndarray, b: np.ndarray, bins: int = 8) -> float:
+    """Miller-Madow bias-corrected mutual information using equal-frequency bins.
 
+    Equal-frequency (quantile) edges include every observation without clipping
+    outliers, and computing marginals directly from the joint histogram enforces
+    non-negativity. Miller-Madow correction removes the O((B-1)^2 / (2n))
+    finite-sample upward bias of naive plug-in histograms.
+    """
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
     n = a.shape[0]
-    pa = ha / n
-    pb = hb / n
-    pij = joint / n
+    if n < 2 or np.std(a) < 1e-12 or np.std(b) < 1e-12:
+        return 0.0
 
-    mi = 0.0
-    for i in range(bins):
-        for j in range(bins):
-            if pij[i, j] > 0 and pa[i] > 0 and pb[j] > 0:
-                mi += pij[i, j] * np.log(pij[i, j] / (pa[i] * pb[j]))
-    return float(mi)
+    qs = np.linspace(0.0, 1.0, bins + 1)
+    edges_a = np.unique(np.quantile(a, qs))
+    edges_b = np.unique(np.quantile(b, qs))
+    if edges_a.size < 2 or edges_b.size < 2:
+        return 0.0
+    # Slightly widen endpoints so min/max samples always fall inside the bins.
+    edges_a[0] -= 1e-12
+    edges_a[-1] += 1e-12
+    edges_b[0] -= 1e-12
+    edges_b[-1] += 1e-12
+
+    joint, _, _ = np.histogram2d(a, b, bins=[edges_a, edges_b])
+    total = float(joint.sum())
+    if total <= 0.0:
+        return 0.0
+
+    pij = joint / total
+    pa = pij.sum(axis=1)
+    pb = pij.sum(axis=0)
+
+    nz = pij > 0
+    expected = np.outer(pa, pb)
+    mi_plugin = float(np.sum(pij[nz] * np.log(pij[nz] / expected[nz])))
+
+    # Miller-Madow bias correction: (K_joint - K_a - K_b + 1) / (2 * N).
+    k_joint = int(np.count_nonzero(joint > 0))
+    k_a = int(np.count_nonzero(pa > 0))
+    k_b = int(np.count_nonzero(pb > 0))
+    bias = max(0, k_joint - k_a - k_b + 1) / (2.0 * total)
+    return float(max(0.0, mi_plugin - bias))

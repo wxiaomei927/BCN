@@ -30,7 +30,7 @@ import os
 import numpy as np
 import pandas as pd
 
-REPOS = r'D:\code\causal-discovery-repro'
+REPOS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPOS, 'mywork', '1022'))
 sys.path.insert(0, os.path.join(REPOS, 'mywork'))
 

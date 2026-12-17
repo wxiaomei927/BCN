@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "ate_rmse": 0.410913867470361,
+  "n_targets": 22,
+  "n_effects": 406,
+  "note": "",
+  "graph": "losam_seed1_graph.npy"
+}

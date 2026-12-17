@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 import sys
 
 import numpy as np
 import torch
 
-sys.path.insert(0, r"D:\code\bayesian-causal-network")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bcn.structure import (
     build_graph,
@@ -227,11 +228,66 @@ def _is_acyclic(g: np.ndarray) -> bool:
     return seen == d
 
 
+def test_local_order_rloo_exact_unbiased() -> None:
+    """Rao-Blackwellized closed-neighborhood PL gradient matches exact global gradient."""
+    d = 5
+    c = np.zeros((d, d), dtype=np.float64)
+    for u, v in [(0, 1), (1, 2), (2, 3), (3, 4)]:
+        c[u, v] = c[v, u] = 1.0
+    a_c = torch.as_tensor(np.eye(d) + c, dtype=torch.float64)
+    rho = torch.tensor([0.7, -0.3, 0.2, -0.8, 0.4], dtype=torch.float64)
+
+    rng = np.random.default_rng(123)
+    node_loss_table = {}
+    for v in range(d):
+        nbrs = [u for u in range(d) if c[u, v] > 0]
+        for bits in itertools.product([0, 1], repeat=len(nbrs)):
+            pa = tuple(u for u, bit in zip(nbrs, bits) if bit)
+            node_loss_table[(v, pa)] = float(rng.uniform(0.5, 3.0))
+
+    probs, node_losses_all, g_rho_all = [], [], []
+    for perm_tuple in itertools.permutations(range(d)):
+        perm = torch.tensor(perm_tuple, dtype=torch.long)
+        rho_var = rho.clone().detach().requires_grad_(True)
+        lq = log_q_rho(rho_var, perm)
+        g_rho = torch.autograd.grad(lq, [rho_var])[0]
+        pos = order_positions(perm).tolist()
+        lv = torch.tensor(
+            [node_loss_table[(v, tuple(u for u in range(d) if c[u, v] > 0 and pos[u] < pos[v]))]
+             for v in range(d)],
+            dtype=torch.float64,
+        )
+        probs.append(float(torch.exp(lq.detach())))
+        node_losses_all.append(lv)
+        g_rho_all.append(g_rho.detach())
+
+    p_t = torch.tensor(probs, dtype=torch.float64)
+    l_mat = torch.stack(node_losses_all)
+    g_mat = torch.stack(g_rho_all)
+
+    tot = l_mat.sum(dim=1)
+    tot_c = tot - (p_t * tot).sum()
+    grad_global = (p_t.unsqueeze(1) * tot_c.unsqueeze(1) * g_mat).sum(dim=0)
+
+    loc = l_mat @ a_c.t()
+    loc_c = loc - (p_t.unsqueeze(1) * loc).sum(dim=0, keepdim=True)
+    grad_local = (p_t.unsqueeze(1) * loc_c * g_mat).sum(dim=0)
+
+    max_diff = float((grad_global - grad_local).abs().max())
+    var_global = float((p_t.unsqueeze(1) * (tot_c.unsqueeze(1) * g_mat - grad_global) ** 2).sum())
+    var_local = float((p_t.unsqueeze(1) * (loc_c * g_mat - grad_local) ** 2).sum())
+    assert max_diff < 1e-12, f"local PL gradient biased: max_diff={max_diff}"
+    assert var_local < var_global, f"expected variance reduction: {var_local} vs {var_global}"
+    print(f"[ok] Local-neighborhood PL gradient exact (max diff {max_diff:.2e}), "
+          f"variance {var_global:.2f} -> {var_local:.2f}")
+
+
 def main() -> None:
     test_pl_logprob_matches_bruteforce()
     test_pl_logprob_gradient()
     test_edge_gradient_matches_analytic()
     test_rloo_gradient_unbiased()
+    test_local_order_rloo_exact_unbiased()
     test_sampled_orders_are_random()
     test_sampled_graphs_are_acyclic()
     print("\nall structure checks passed")

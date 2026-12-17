@@ -30,7 +30,7 @@ import torch
 ROOT = PROJECT_ROOT
 sys.path.insert(0, ROOT)
 
-from bcn.cpd import fit_cpd
+from bcn.cpd import cpdag_to_dag, fit_cpd
 from utils.metrics import to_skeleton
 
 
@@ -74,26 +74,36 @@ def _sample_estimated_intervention(
     g_t = torch.as_tensor(graph, dtype=torch.float64)
 
     order = _topological_order(graph)
+    if len(order) != d:
+        raise ValueError("estimated graph contains a cycle; cannot simulate do-intervention")
+    rng = np.random.default_rng(seed)
     x = torch.zeros(n_rows, d, dtype=torch.float64)
     with torch.no_grad():
         for node in order:
             if node in targets:
                 x[:, node] = float(targets[node])
                 continue
-            mask = g_t[:, node]
             mean = anm.mlp.forward_node(x, g_t, node)
             noise = torch.randn(n_rows, dtype=torch.float64, generator=gen)
-            x[:, node] = mean + _gmm_sample(anm.gmm, node, noise)
+            x[:, node] = mean + _gmm_sample(anm.gmm, node, noise, rng=rng)
     return x.detach().numpy()
 
 
-def _gmm_sample(gmm, node: int, noise: torch.Tensor) -> torch.Tensor:
+def _gmm_sample(
+    gmm,
+    node: int,
+    noise: torch.Tensor,
+    rng: Optional[np.random.Generator] = None,
+) -> torch.Tensor:
     """Draw a noise value from the mixture of one node."""
     w = gmm.weights()[node]
     mu = gmm.means()[node]
     sigma = gmm.scales()[node]
     probs = (w / w.sum()).detach().numpy()
-    comp = np.random.choice(len(probs), size=noise.shape[0], p=probs)
+    if rng is None:
+        comp = np.random.choice(len(probs), size=noise.shape[0], p=probs)
+    else:
+        comp = rng.choice(len(probs), size=noise.shape[0], p=probs)
     chosen_mu = mu.detach().numpy()[comp]
     chosen_sd = sigma.detach().numpy()[comp]
     return torch.as_tensor(
@@ -122,36 +132,53 @@ def evaluate_intervention(
     graph: np.ndarray,
     true_model,
     n_rows: int = 4000,
-    n_targets: int = 8,
+    n_targets: int = 0,
     values: Tuple[float, ...] = (-1.0, 1.0),
     seed: int = 0,
     fit_kwargs: Optional[dict] = None,
-) -> Dict[str, float]:
+    anm=None,
+) -> Dict[str, object]:
     """Compare the estimated and the true interventional effects.
 
     Args:
         x: observations used for fitting the parameters.
-        graph: the estimated structure.
+        graph: the estimated structure (DAG or CPDAG).
         true_model: the ground truth model, which provides the true mechanism.
         n_rows: number of samples drawn per intervention.
-        n_targets: number of intervened nodes to try.
+        n_targets: number of intervened nodes to try; <= 0 evaluates every node
+            in the true DAG that has at least one descendant.
         values: intervention values in the standardised space.
         seed: seed of the noise draw.
         fit_kwargs: options of the shared fitter.
+        anm: optional pre-trained NeuralANM (e.g. jointly learned BCN model).
 
     Returns:
-        dictionary with the root mean square error of the average treatment
-        effects, the number of intervened nodes and the number of descendants
-        that were compared.
+        dictionary with status, graph_type, ATE RMSE, intervened node count,
+        and total evaluated (target, value, descendant) effect count.
     """
-    anm = fit_cpd(x, graph, **(fit_kwargs or {}))
+    dag, graph_type = cpdag_to_dag(graph)
+    if dag is None:
+        note = ("无向骨架无因果定向，不定义 do 干预"
+                if graph_type == "undirected_skeleton"
+                else "估计图含环，不定义 do 干预")
+        return {
+            "status": "not_applicable",
+            "graph_type": graph_type,
+            "ate_rmse": None,
+            "n_targets": 0,
+            "n_effects": 0,
+            "note": note,
+        }
+
+    if anm is None:
+        anm = fit_cpd(x, dag, **(fit_kwargs or {}))
 
     true_graph = true_model.graph
     candidates = [j for j in range(true_graph.shape[0])
                   if descendants(true_graph, j)]
     rng = np.random.default_rng(seed)
-    if len(candidates) > n_targets:
-        candidates = list(rng.choice(candidates, size=n_targets, replace=False))
+    if n_targets > 0 and len(candidates) > n_targets:
+        candidates = sorted(int(v) for v in rng.choice(candidates, size=n_targets, replace=False))
 
     errors: List[float] = []
     n_desc = 0
@@ -159,7 +186,7 @@ def evaluate_intervention(
         for value in values:
             targets = {int(node): float(value)}
             truth = true_intervention(true_model, targets, n_rows=n_rows, seed=seed)
-            estimate = _sample_estimated_intervention(anm, graph, targets, n_rows, seed)
+            estimate = _sample_estimated_intervention(anm, dag, targets, n_rows, seed)
             for child in descendants(true_graph, int(node)):
                 true_effect = float(truth[:, child].mean() - x[:, child].mean())
                 est_effect = float(estimate[:, child].mean() - x[:, child].mean())
@@ -167,10 +194,16 @@ def evaluate_intervention(
                 n_desc += 1
 
     rmse = float(np.sqrt(np.mean(errors))) if errors else float("nan")
+    note = ("经 Dor-Tarsi 一致 DAG 扩展（同马尔可夫等价类）"
+            if graph_type == "cpdag_extended"
+            else ("经 PDAG 汇点消去扩展为 DAG" if graph_type == "pdag_fallback" else ""))
     return {
+        "status": "ok",
+        "graph_type": graph_type,
         "ate_rmse": rmse,
         "n_targets": len(candidates),
         "n_effects": n_desc,
+        "note": note,
     }
 
 
@@ -180,7 +213,10 @@ def main() -> None:
     parser.add_argument("--graph", required=True)
     parser.add_argument("--out", default=None)
     parser.add_argument("--steps", type=int, default=600)
-    parser.add_argument("--targets", type=int, default=8)
+    parser.add_argument("--hidden", type=int, default=32)
+    parser.add_argument("--lr", type=float, default=0.01)
+    parser.add_argument("--targets", type=int, default=0)
+    parser.add_argument("--fit-frac", type=float, default=0.8)
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
 
@@ -190,10 +226,15 @@ def main() -> None:
     else:
         raise SystemExit(f"unknown data set: {args.dataset}")
 
+    split = int(args.fit_frac * x.shape[0]) if 0.0 < args.fit_frac < 1.0 else x.shape[0]
+    x_fit = x[:split]
+
     graph = np.load(args.graph)
-    result = evaluate_intervention(x, graph, model, n_targets=args.targets,
-                                  fit_kwargs={"steps": args.steps,
-                                              "seed": args.seed})
+    result = evaluate_intervention(
+        x_fit, graph, model, n_targets=args.targets,
+        fit_kwargs={"steps": args.steps, "hidden": args.hidden,
+                    "lr": args.lr, "seed": args.seed, "use_skip": True},
+    )
     result["graph"] = os.path.basename(args.graph)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

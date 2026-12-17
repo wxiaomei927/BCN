@@ -20,7 +20,7 @@ import argparse
 import json
 import os
 import sys
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -37,27 +37,135 @@ from utils.metrics import to_skeleton
 
 
 
+def _topo_order(graph: np.ndarray) -> List[int]:
+    """Kahn topological order of a binary adjacency, or [] if it contains a cycle."""
+    g = (np.abs(graph) > 0).astype(int)
+    np.fill_diagonal(g, 0)
+    d = g.shape[0]
+    indeg = g.sum(axis=0).astype(int)
+    remaining = set(range(d))
+    order: List[int] = []
+    while remaining:
+        ready = [v for v in remaining if indeg[v] == 0]
+        if not ready:
+            return []
+        pick = min(ready)
+        order.append(pick)
+        remaining.discard(pick)
+        indeg[g[pick] > 0] -= 1
+    return order
+
+
+def cpdag_to_dag(graph: np.ndarray) -> Tuple[Optional[np.ndarray], str]:
+    """Extend a CPDAG/PDAG into a Markov-equivalent DAG via Dor-Tarsi (1992).
+
+    Returns ``(dag, kind)`` where ``kind`` is one of:
+      * ``"dag"``: input is already a strictly acyclic DAG;
+      * ``"cpdag_extended"``: valid Dor-Tarsi consistent DAG extension with no
+        new v-structures and no cycles (exact same Markov equivalence class);
+      * ``"pdag_fallback"``: directed part is acyclic, undirected edges oriented
+        via sink-elimination fallback;
+      * ``"undirected_skeleton"``: input has only undirected edges (no causal
+        orientation, e.g. DiCoLa PAG skeleton) — returns ``(None, kind)``;
+      * ``"cyclic"``: directed edges themselves form a cycle — returns
+        ``(None, kind)``.
+    """
+    g = (np.abs(np.asarray(graph, dtype=np.float64)) > 0).astype(int)
+    np.fill_diagonal(g, 0)
+    d = g.shape[0]
+
+    directed = ((g > 0) & (g.T == 0)).astype(int)
+    undirected = ((g > 0) & (g.T > 0)).astype(int)
+
+    if undirected.sum() == 0:
+        if len(_topo_order(directed)) == d:
+            return directed.astype(np.float64), "dag"
+        return None, "cyclic"
+
+    if directed.sum() == 0:
+        return None, "undirected_skeleton"
+
+    if len(_topo_order(directed)) != d:
+        return None, "cyclic"
+
+    # Dor-Tarsi (1992) / Chickering (2002) consistent PDAG-to-DAG extension:
+    # repeatedly pick a vertex x in remaining R that has (1) no outgoing
+    # directed edges in R, and (2) every undirected neighbour u of x in R is
+    # adjacent (directed or undirected) to every other neighbour of x in R.
+    adj_all = ((directed + directed.T + undirected) > 0).astype(int)
+    dag = directed.copy()
+    remaining = set(range(d))
+    used_fallback = False
+
+    while remaining:
+        chosen = None
+        for x in sorted(remaining):
+            # Condition 1: x is a directed sink in R.
+            if any(directed[x, y] == 1 for y in remaining):
+                continue
+            u_nbrs = [u for u in remaining if undirected[x, u] == 1]
+            pa_nbrs = [p for p in remaining if directed[p, x] == 1]
+            all_nbrs = u_nbrs + pa_nbrs
+            # Condition 2: every u in u_nbrs is adjacent to every other node in all_nbrs.
+            ok = True
+            for u in u_nbrs:
+                for v in all_nbrs:
+                    if u != v and adj_all[u, v] == 0:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if ok:
+                chosen = x
+                break
+
+        if chosen is None:
+            # Fallback for non-chordal heuristic PDAGs: pick a directed sink
+            # with minimum undirected degree; guaranteed acyclic.
+            used_fallback = True
+            sinks = [x for x in sorted(remaining)
+                     if not any(directed[x, y] == 1 for y in remaining)]
+            if not sinks:
+                return None, "cyclic"
+            chosen = min(sinks, key=lambda x: sum(undirected[x, u] for u in remaining))
+
+        for u in remaining:
+            if undirected[u, chosen] == 1:
+                dag[u, chosen] = 1
+        remaining.discard(chosen)
+
+    if len(_topo_order(dag)) != d:
+        return None, "cyclic"
+    return dag.astype(np.float64), ("pdag_fallback" if used_fallback else "cpdag_extended")
+
+
 def fit_cpd(
     x: np.ndarray,
     graph: np.ndarray,
-    hidden: int = 64,
+    hidden: int = 32,
     n_components: int = 3,
     steps: int = 600,
     lr: float = 0.01,
     seed: int = 1,
     torch_threads: int = 0,
+    use_skip: bool = True,
 ) -> NeuralANM:
     """Fit the CPD parameters of one structure with the shared fitter.
 
+    Uses the exact Neural ANM + GMM model class of Eq.(8)-(10) so that
+    jointly learned BCN parameters and post-hoc fitted baselines/BCN share an
+    identical network architecture without capacity confounding.
+
     Args:
         x: observations of shape (n, d).
-        graph: adjacency of shape (d, d) with graph[i, j] = 1 meaning i -> j.
+        graph: acyclic DAG adjacency of shape (d, d) with graph[i, j] = 1 meaning i -> j.
         hidden: hidden width of the per-node regressor.
         n_components: number of components of the mixture noise.
         steps: optimisation steps.
         lr: learning rate.
         seed: random seed.
         torch_threads: thread limit for the tensor library.
+        use_skip: include parent-masked linear skip connection.
 
     Returns:
         the fitted model, whose residuals and likelihood can be evaluated.
@@ -70,7 +178,8 @@ def fit_cpd(
     d = x_t.shape[1]
     g_t = torch.as_tensor(np.asarray(graph, dtype=np.float64), dtype=torch.float64)
 
-    model = NeuralANM(d=d, hidden=hidden, n_components=n_components, seed=seed)
+    model = NeuralANM(d=d, hidden=hidden, n_components=n_components, seed=seed,
+                      use_skip=use_skip)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     for _ in range(steps):
         opt.zero_grad(set_to_none=True)
@@ -112,11 +221,14 @@ def evaluate_probability(
     test: np.ndarray,
     anm: Optional[NeuralANM] = None,
     **kwargs,
-) -> Dict[str, float]:
+) -> Dict[str, object]:
     """Compute the likelihood and residual independence of one structure.
 
     The negative log likelihood is measured on held-out samples, and the residual
-    total correlation on the fitting samples.
+    total correlation on the fitting samples. Non-DAG graphs with bidirectional
+    edges (e.g. CPDAGs) are converted via Dor-Tarsi consistent DAG extension;
+    pure undirected skeletons (e.g. DiCoLa) or cyclic directed graphs do not
+    define a valid DAG joint likelihood and return ``status="not_applicable"``.
 
     Args:
         x: observations used for fitting.
@@ -125,22 +237,35 @@ def evaluate_probability(
         anm: an already fitted model, fitted on x when omitted.
 
     Returns:
-        dictionary with the held-out negative log likelihood, the residual total
-        correlation and the number of edges.
+        dictionary with status, graph_type, held-out negative log likelihood,
+        residual total correlation and edge count.
     """
+    n_edges = int(np.count_nonzero(to_skeleton(graph) > 0))
+    dag, graph_type = cpdag_to_dag(graph)
+    if dag is None:
+        return {
+            "status": "not_applicable",
+            "graph_type": graph_type,
+            "nll": None,
+            "residual_tc": None,
+            "n_edges_est": n_edges,
+        }
+
     if anm is None:
-        anm = fit_cpd(x, graph, **kwargs)
+        anm = fit_cpd(x, dag, **kwargs)
 
     x_t = torch.as_tensor(np.asarray(test, dtype=np.float64), dtype=torch.float64)
-    g_t = torch.as_tensor(np.asarray(graph, dtype=np.float64), dtype=torch.float64)
+    g_t = torch.as_tensor(np.asarray(dag, dtype=np.float64), dtype=torch.float64)
     with torch.no_grad():
         nll = anm.total_nll(x_t, g_t).item()
 
-    tc = residual_total_correlation(anm, x, graph)
+    tc = residual_total_correlation(anm, x, dag)
     return {
+        "status": "ok",
+        "graph_type": graph_type,
         "nll": nll,
         "residual_tc": tc,
-        "n_edges_est": int(np.count_nonzero(to_skeleton(graph) > 0)),
+        "n_edges_est": n_edges,
     }
 
 
@@ -151,8 +276,10 @@ def main() -> None:
                         help="estimated graph of the method, .npy file")
     parser.add_argument("--out", default=None, help="output json file")
     parser.add_argument("--steps", type=int, default=600)
-    parser.add_argument("--hidden", type=int, default=64)
+    parser.add_argument("--hidden", type=int, default=32)
     parser.add_argument("--n-components", type=int, default=3)
+    parser.add_argument("--lr", type=float, default=0.01)
+    parser.add_argument("--no-skip", action="store_true")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--threads", type=int, default=0)
     args = parser.parse_args()
@@ -163,7 +290,8 @@ def main() -> None:
     split = int(0.8 * x.shape[0])
     result = evaluate_probability(x[:split], graph, x[split:],
                                   steps=args.steps, hidden=args.hidden,
-                                  n_components=args.n_components, seed=args.seed,
+                                  n_components=args.n_components, lr=args.lr,
+                                  use_skip=not args.no_skip, seed=args.seed,
                                   torch_threads=args.threads)
     result["graph"] = os.path.basename(args.graph)
     print(json.dumps(result, ensure_ascii=False, indent=2))

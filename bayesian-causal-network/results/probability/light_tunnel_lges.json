@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "graph_type": "cpdag_extended",
+  "nll": 11.34779251795482,
+  "residual_tc": 1.2890089590041571,
+  "n_edges_est": 72,
+  "graph": "lges_graph.npy"
+}

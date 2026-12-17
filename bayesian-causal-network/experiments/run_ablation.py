@@ -1,24 +1,30 @@
 """Batch runner for the ablation variants of BCN.
 
-The variants are the ones the method section defines:
+The variants cover all eight method-section claims plus the calibration-stage
+consistency refinement:
   BCN          the full model
-  BCN-ns       without the sparse penalty, lambda_s = 0
+  BCN-ns       without the sparse penalty, lambda_s = 0 (also disables Stage-3 pruning)
   BCN-nh       without the local independence constraint, lambda_c = 0
-  BCN-nsnh     without both
+  BCN-nsnh     without both sparse penalty and local independence constraint
   BCN-np       without the screening mask, C is all ones
   BCN-Gauss    the GMM likelihood replaced by a Gaussian maximum likelihood proxy
-  BCN-nRLOO    the leave-one-out baseline replaced by the batch mean
+  BCN-nRLOO    without the leave-one-out baseline (zero-baseline REINFORCE, b = 0)
   BCN-2st      the joint learning replaced by learning the graph first
+  BCN-nPrune   without Stage-3 calibration Vuong pruning / orient / forward recovery
 
 Usage:
-    python run_ablation.py <dataset> <n_seeds> [key=value ...]
+    python run_ablation.py <dataset> <n_seeds> [--variants v1,v2] [--force]
+                           [--timeout 7200] [key=value ...]
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import os
+import shutil
+import statistics as st
 import subprocess
 import sys
 import time
@@ -44,6 +50,7 @@ VARIANTS = {
     "BCN-Gauss": ["use_gmm=0"],
     "BCN-nRLOO": ["use_rloo=0"],
     "BCN-2st": ["two_stage=1"],
+    "BCN-nPrune": ["calib_prune_tstat=0"],
 }
 
 FIELDS = [
@@ -53,11 +60,38 @@ FIELDS = [
 ]
 
 
+def _try_reuse_formal_bcn(dataset: str, seed: int, out_json: str) -> dict | None:
+    """Reuse formal results/bcn/<dataset>/seed<N>.json for the full BCN row."""
+    src = os.path.join(RESULTS, "bcn", dataset, f"seed{seed}.json")
+    if not os.path.exists(src):
+        return None
+    with open(src, encoding="utf-8") as f:
+        rec = json.load(f)
+    if rec.get("status", "ok") != "ok" or "f1" not in rec:
+        return None
+    os.makedirs(os.path.dirname(out_json), exist_ok=True)
+    shutil.copy2(src, out_json)
+    rec["status"] = "ok"
+    return rec
+
+
 def run_one(variant: str, dataset: str, seed: int, base: list,
-            timeout: int = 7200) -> dict:
+            timeout: int = 7200, force: bool = False) -> dict:
     out_dir = os.path.join(RESULTS, "ablation", dataset, variant)
     os.makedirs(out_dir, exist_ok=True)
     out_json = os.path.join(out_dir, f"seed{seed}.json")
+
+    if not force and os.path.exists(out_json):
+        with open(out_json, encoding="utf-8") as f:
+            existing = json.load(f)
+        if existing.get("status") == "ok" and "f1" in existing:
+            return existing
+
+    if not force and variant == "BCN" and not base:
+        reused = _try_reuse_formal_bcn(dataset, seed, out_json)
+        if reused is not None:
+            return reused
+
     if os.path.exists(out_json):
         os.remove(out_json)
 
@@ -84,36 +118,24 @@ def run_one(variant: str, dataset: str, seed: int, base: list,
     return record
 
 
-def main() -> None:
-    if len(sys.argv) < 3:
-        print("usage: python run_ablation.py <dataset> <n_seeds> [key=value ...]")
-        return
-    dataset = sys.argv[1]
-    n_seeds = int(sys.argv[2])
-    base = sys.argv[3:]
-
+def write_summary(dataset: str, n_seeds: int) -> str:
+    """Rebuild summary.csv from all variant JSONs currently on disk."""
     rows = []
-    for variant, overrides in VARIANTS.items():
+    for variant in VARIANTS:
         for seed in range(n_seeds):
-            start = time.time()
-            res = run_one(variant, dataset, seed, base)
+            p = os.path.join(RESULTS, "ablation", dataset, variant, f"seed{seed}.json")
+            if not os.path.exists(p):
+                continue
+            with open(p, encoding="utf-8") as f:
+                res = json.load(f)
             row = {"variant": variant, "dataset": dataset, "seed": seed,
-                   "status": res["status"],
-                   "runtime_sec": round(res["runtime"], 4)}
+                   "status": res.get("status", "ok"),
+                   "runtime_sec": round(res.get("runtime", 0.0), 4)}
             for key in ("shd", "shd_skel", "dir_err", "prec", "rec", "f1",
                         "missing", "extra", "reversed", "n_edges_est",
                         "n_edges_true"):
                 row[key] = res.get(key, "")
             rows.append(row)
-            if res["status"] == "ok":
-                print(f"{variant:12s} [{dataset}] seed={seed} "
-                      f"SHD={res['shd']:.0f} F1={res['f1']:.4f} "
-                      f"漏={res.get('missing', '?')} 多={res.get('extra', '?')} "
-                      f"反={res.get('reversed', '?')} "
-                      f"{time.time() - start:.0f}s", flush=True)
-            else:
-                print(f"{variant:12s} [{dataset}] seed={seed} 未完成（超时）",
-                      flush=True)
 
     csv_dir = os.path.join(RESULTS, "ablation", dataset)
     os.makedirs(csv_dir, exist_ok=True)
@@ -122,7 +144,54 @@ def main() -> None:
         writer = csv.DictWriter(f, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"\nwrote {csv_path}")
+    return csv_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("dataset", help="dataset name, e.g. ecoli70 or light_tunnel")
+    parser.add_argument("n_seeds", type=int, help="number of seeds (0..n_seeds-1)")
+    parser.add_argument("--variants", default=",".join(VARIANTS.keys()),
+                        help="comma-separated variant names")
+    parser.add_argument("--timeout", type=int, default=7200)
+    parser.add_argument("--force", action="store_true",
+                        help="re-run even if seed JSON already exists")
+    args, extra = parser.parse_known_args()
+
+    base = [item for item in extra if "=" in item]
+    chosen = [v.strip() for v in args.variants.split(",") if v.strip()]
+    for v in chosen:
+        if v not in VARIANTS:
+            raise SystemExit(f"unknown variant: {v}")
+
+    for variant in chosen:
+        v_ok = []
+        for seed in range(args.n_seeds):
+            t0 = time.time()
+            res = run_one(variant, args.dataset, seed, base,
+                          timeout=args.timeout, force=args.force)
+            if res["status"] == "ok":
+                v_ok.append(res)
+                elapsed = time.time() - t0
+                tag = "(reused)" if elapsed < 1.0 else f"{elapsed:.0f}s"
+                print(f"{variant:12s} [{args.dataset}] seed={seed} "
+                      f"SHD={res['shd']:.0f} F1={res['f1']:.4f} "
+                      f"漏={res.get('missing', '?')} 多={res.get('extra', '?')} "
+                      f"反={res.get('reversed', '?')} {tag}", flush=True)
+            else:
+                print(f"{variant:12s} [{args.dataset}] seed={seed} 未完成（超时）",
+                      flush=True)
+        if v_ok:
+            f1s = [r["f1"] for r in v_ok]
+            shds = [r["shd"] for r in v_ok]
+            f1_s = f"{st.mean(f1s):.4f}" + (f"+/-{st.stdev(f1s):.4f}" if len(f1s) > 1 else "")
+            shd_s = f"{st.mean(shds):.1f}" + (f"+/-{st.stdev(shds):.1f}" if len(shds) > 1 else "")
+            print(f"  => {variant:12s} summary ({len(v_ok)}/{args.n_seeds}): "
+                  f"F1={f1_s}  SHD={shd_s}", flush=True)
+        write_summary(args.dataset, args.n_seeds)
+
+    csv_path = write_summary(args.dataset, args.n_seeds)
+    print(f"\nwrote {csv_path}", flush=True)
 
 
 if __name__ == "__main__":

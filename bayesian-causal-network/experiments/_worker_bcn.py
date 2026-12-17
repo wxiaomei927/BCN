@@ -110,6 +110,7 @@ def main() -> None:
         "rec": metrics["rec"],
         "f1": metrics["f1"],
         **breakdown,
+        "stage_times": dict(model.stage_times),
         "config": {k: v for k, v in vars(cfg).items()},
     }
 

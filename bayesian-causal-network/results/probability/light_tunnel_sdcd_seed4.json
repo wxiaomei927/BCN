@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 12.631887873249074,
+  "residual_tc": 2.2112675597480678,
+  "n_edges_est": 52,
+  "graph": "sdcd_seed4_graph.npy"
+}

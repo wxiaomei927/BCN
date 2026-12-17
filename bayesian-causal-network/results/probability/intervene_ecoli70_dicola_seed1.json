@@ -1,0 +1,9 @@
+{
+  "status": "not_applicable",
+  "graph_type": "undirected_skeleton",
+  "ate_rmse": null,
+  "n_targets": 0,
+  "n_effects": 0,
+  "note": "无向骨架无因果定向，不定义 do 干预",
+  "graph": "dicola_seed1_graph.npy"
+}

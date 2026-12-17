@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 16.22069103845827,
+  "residual_tc": 4.33115520428342,
+  "n_edges_est": 348,
+  "graph": "hybrid_seed3_graph.npy"
+}

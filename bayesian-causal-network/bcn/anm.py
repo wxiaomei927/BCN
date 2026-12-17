@@ -56,10 +56,11 @@ class BatchedMaskedMLP(nn.Module):
     input variable i, so the layout matches the per-node reference module.
     """
 
-    def __init__(self, d: int, hidden: int, seed: int) -> None:
+    def __init__(self, d: int, hidden: int, seed: int, use_skip: bool = False) -> None:
         super().__init__()
         self.d = d
         self.hidden = hidden
+        self.use_skip = use_skip
         gen = torch.Generator().manual_seed(seed)
         bound1 = 1.0 / np.sqrt(d)
         bound2 = 1.0 / np.sqrt(hidden)
@@ -67,11 +68,17 @@ class BatchedMaskedMLP(nn.Module):
         self.b1 = nn.Parameter(torch.empty(d, hidden, dtype=torch.float64))
         self.w2 = nn.Parameter(torch.empty(d, hidden, dtype=torch.float64))
         self.b2 = nn.Parameter(torch.empty(d, dtype=torch.float64))
+        if use_skip:
+            self.w_lin = nn.Parameter(torch.empty(d, d, dtype=torch.float64))
+        else:
+            self.register_parameter("w_lin", None)
         with torch.no_grad():
             self.w1.uniform_(-bound1, bound1, generator=gen)
             self.b1.uniform_(-bound1, bound1, generator=gen)
             self.w2.uniform_(-bound2, bound2, generator=gen)
             self.b2.uniform_(-bound2, bound2, generator=gen)
+            if use_skip:
+                self.w_lin.uniform_(-bound1, bound1, generator=gen)
 
     def forward(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
         """Predict every node from its parents.
@@ -87,7 +94,11 @@ class BatchedMaskedMLP(nn.Module):
         # which is equivalent to zeroing the corresponding input columns.
         w1 = self.w1 * graph.t().unsqueeze(-1)
         pre = torch.tanh(torch.einsum("mi,jih->mjh", x, w1) + self.b1)
-        return torch.einsum("mjh,jh->mj", pre, self.w2) + self.b2
+        out = torch.einsum("mjh,jh->mj", pre, self.w2) + self.b2
+        if self.w_lin is not None:
+            w_lin = self.w_lin * graph.t()
+            out = out + torch.einsum("mi,ji->mj", x, w_lin)
+        return out
 
     def forward_node(self, x: torch.Tensor, graph: torch.Tensor, j: int) -> torch.Tensor:
         """Predict a single node from its parents.
@@ -105,7 +116,25 @@ class BatchedMaskedMLP(nn.Module):
         """
         w1 = self.w1[j] * graph[:, j].unsqueeze(-1)
         pre = torch.tanh(x @ w1 + self.b1[j])
-        return pre @ self.w2[j] + self.b2[j]
+        out = pre @ self.w2[j] + self.b2[j]
+        if self.w_lin is not None:
+            out = out + x @ (self.w_lin[j] * graph[:, j])
+        return out
+
+    def parent_group_norms(self, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """L2 norm of each (parent i -> target j) input weight group, shape (d, d).
+
+        Entry [j, i] is the group norm of parent i inside node j's regressor.
+        When mask (adjacency shape (d, d) with mask[i, j] = 1 for i -> j) is
+        provided, non-candidate entries are zeroed out.
+        """
+        sq = (self.w1 ** 2).sum(dim=-1)
+        if self.w_lin is not None:
+            sq = sq + self.w_lin ** 2
+        norms = torch.sqrt(sq + 1e-12)
+        if mask is not None:
+            norms = norms * mask.t()
+        return norms
 
 
 class GMMHead(nn.Module):
@@ -183,11 +212,13 @@ class NeuralANM(nn.Module):
         n_components: int = 3,
         sigma_min: float = 1e-3,
         seed: int = 0,
+        use_skip: bool = False,
     ) -> None:
         super().__init__()
         self.d = d
         self.hidden = hidden
-        self.mlp = BatchedMaskedMLP(d, hidden, seed + 1000)
+        self.use_skip = use_skip
+        self.mlp = BatchedMaskedMLP(d, hidden, seed + 1000, use_skip=use_skip)
         self.gmm = GMMHead(d, n_components, sigma_min, seed + 7919)
 
     def predictions(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
@@ -219,6 +250,12 @@ class NeuralANM(nn.Module):
         return self.gmm.nll(residuals)
 
 
+def gaussian_mle_nll_per_node(residuals: torch.Tensor) -> torch.Tensor:
+    """Per-node Gaussian MLE NLL from precomputed residuals, shape (d,)."""
+    var = residuals.var(dim=0, unbiased=False).clamp_min(1e-12)
+    return 0.5 * (torch.log(2.0 * np.pi * var) + residuals.pow(2).mean(dim=0) / var)
+
+
 def gaussian_mle_nll(x: torch.Tensor, graph: torch.Tensor, anm: NeuralANM) -> torch.Tensor:
     """Gaussian MLE proxy for Eq.10, used by the ablation variant that replaces the GMM.
 
@@ -226,5 +263,4 @@ def gaussian_mle_nll(x: torch.Tensor, graph: torch.Tensor, anm: NeuralANM) -> to
     the sample, which is the standard linear-Gaussian assumption.
     """
     resid = anm.residuals(x, graph)
-    var = resid.var(dim=0, unbiased=False).clamp_min(1e-12)
-    return (0.5 * (torch.log(2.0 * np.pi * var) + resid.pow(2).mean(dim=0) / var)).sum()
+    return gaussian_mle_nll_per_node(resid).sum()

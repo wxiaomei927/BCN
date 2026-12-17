@@ -88,17 +88,44 @@ def run_one(method: str, data_dir: str, out_dir: str, timeout: int,
     cmd = [python, WORKER, data_dir, method, out_json, str(seed)]
     print(f"[{method}] seed={seed} start", flush=True)
     start = time.time()
+    stdout_tmp = out_json + ".stdout.tmp"
+    stderr_tmp = out_json + ".stderr.tmp"
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        # Redirect to files instead of pipes and kill the full process tree on
+        # timeout so multi-process baselines (e.g. LoSAM multiprocessing/joblib)
+        # cannot hold pipes open and deadlock past the timeout on Windows.
+        with open(stdout_tmp, "w", encoding="utf-8", errors="replace") as f_out, \
+             open(stderr_tmp, "w", encoding="utf-8", errors="replace") as f_err:
+            proc = subprocess.Popen(cmd, stdout=f_out, stderr=f_err)
+            try:
+                proc.wait(timeout=timeout)
+                returncode = proc.returncode
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                else:
+                    proc.kill()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                raise
         elapsed = time.time() - start
-        if proc.returncode != 0:
+        if returncode != 0:
             # A worker that dies leaves the old result file in place, which
             # would look like a finished run. Remove it so that the next
             # attempt does not skip the method.
             if os.path.exists(out_json):
                 os.remove(out_json)
+            err_text = ""
+            if os.path.exists(stderr_tmp):
+                with open(stderr_tmp, encoding="utf-8", errors="replace") as f_err:
+                    err_text = f_err.read()
             record = {"method": method, "seed": seed, "status": "failed",
-                      "runtime": elapsed, "error": (proc.stderr or "")[-800:]}
+                      "runtime": elapsed, "error": err_text[-800:]}
         else:
             record = json.load(open(out_json, encoding="utf-8"))
             record["status"] = "ok"
@@ -114,6 +141,13 @@ def run_one(method: str, data_dir: str, out_dir: str, timeout: int,
                   "runtime": time.time() - start,
                   "error": f"{type(exc).__name__}: {exc}"}
         print(f"[{method}] seed={seed} error: {exc}", flush=True)
+    finally:
+        for tmp_path in (stdout_tmp, stderr_tmp):
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2)

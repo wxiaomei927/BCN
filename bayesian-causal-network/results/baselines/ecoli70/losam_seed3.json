@@ -1,0 +1,21 @@
+{
+  "data_dir": "G:\\我的云端硬盘\\BCN\\bayesian-causal-network\\data\\ecoli70",
+  "method": "losam",
+  "seed": 3,
+  "runtime": 1644.153074979782,
+  "n_nodes": 46,
+  "n_rows": 1000,
+  "shd": 534.0,
+  "shd_skel": 495.0,
+  "dir_err": 39.0,
+  "n_edges_est": 563.0,
+  "n_edges_true": 70.0,
+  "prec": 0.1226,
+  "rec": 0.9857,
+  "f1": 0.218,
+  "missing": 1.0,
+  "extra": 494.0,
+  "reversed": 14.0,
+  "lost_directed": 0.0,
+  "status": "ok"
+}

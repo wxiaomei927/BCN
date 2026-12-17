@@ -1,0 +1,6 @@
+dataset,seed,status,shd,shd_skel,dir_err,prec,rec,f1,n_edges_est,n_edges_true,runtime_sec
+light_tunnel,0,ok,35,30,5,0.6552,0.4872,0.5588,29,39,334.2962
+light_tunnel,1,ok,26,22,4,0.8148,0.5641,0.6667,27,39,343.4467
+light_tunnel,2,ok,34,29,5,0.6923,0.4615,0.5538,26,39,343.3452
+light_tunnel,3,ok,40,31,9,0.6333,0.4872,0.5507,30,39,353.1179
+light_tunnel,4,ok,24,20,4,0.8519,0.5897,0.697,27,39,334.1345

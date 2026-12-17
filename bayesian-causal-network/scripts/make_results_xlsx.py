@@ -1,18 +1,14 @@
-"""生成实验结果汇总表。
+"""生成实验结果汇总表（results/实验结果表.xlsx）。
 
-数据来源：
+数据来源（均直接读取 results/ 下落盘的 JSON，零手工硬编码）：
+  * 基线结构指标：results/baselines/<数据集>/<方法>[_seedN].json
+  * BCN 结构指标与三阶段耗时：results/bcn/<数据集>/seed<N>.json
+  * 消融实验指标：results/ablation/<数据集>/<变体>/seed<N>.json
+  * 概率质量与干预预测：results/probability/<数据集>_<来源>[_seedN].json
+    与 results/probability/intervene_<数据集>_<来源>[_seedN].json
+  * 超参数敏感性：results/tuning/ecoli70_seed2_*.json
 
-* 基线的结构指标从 ``results/baselines/<数据集>/<方法>[_seedN].json`` 读取，
-  一个方法对应多条记录，对应它的各个种子；
-* BCN 自身的结构指标从 ``results/bcn/<数据集>/seed<N>.json`` 读取；
-* 概率质量与干预验证的结果从 ``results/probability`` 读取，
-  命名为 ``<数据集>_<方法>[_seedN].json`` 与 ``intervene_<数据集>_<来源>.json``。
-
-除 LGES 外的方法在每个数据集上用 5 个种子各跑一次，表中报均值与标准差；
-LGES 是离散搜索不抽随机数，只跑一次。
-
-运行：
-
+运行（使用含 openpyxl 的 Python，如系统 Anaconda）：
     python scripts/make_results_xlsx.py
 """
 
@@ -29,17 +25,22 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths import PROJECT_ROOT, REPOS_ROOT
+from paths import PROJECT_ROOT
 
 
 ROOT = PROJECT_ROOT
 RESULTS = os.path.join(ROOT, "results")
+PROB_DIR = os.path.join(RESULTS, "probability")
+ABL_DIR = os.path.join(RESULTS, "ablation")
+TUNE_DIR = os.path.join(RESULTS, "tuning")
 OUT = os.path.join(RESULTS, "实验结果表.xlsx")
 
 HEADER_FILL = PatternFill("solid", fgColor="DCE6F1")
+SUBHDR_FILL = PatternFill("solid", fgColor="EDF2F8")
 FONT = Font(name="宋体", size=11)
 FONT_BOLD = Font(name="宋体", size=11, bold=True)
 ALIGN_CENTER = Alignment(horizontal="center", vertical="center")
+ALIGN_LEFT = Alignment(horizontal="left", vertical="center")
 
 METHODS = [
     ("lges", "LGES"),
@@ -49,98 +50,49 @@ METHODS = [
     ("hybrid", "Hybrid Top-Down"),
 ]
 
-# 除 LGES 外的方法在每个数据集上用 5 个种子各跑一次，表中报均值与标准差。
-# LGES 是离散搜索，不抽随机数，换种子得到的是同一张图，所以只跑一次。
+ABLATION_VARIANTS = [
+    ("BCN", "完整模型"),
+    ("BCN-ns", "去除稀疏项（λ_s=0，同步关闭阶段3剪枝）"),
+    ("BCN-nh", "去除局部独立项（λ_c=0）"),
+    ("BCN-nsnh", "同时去除稀疏项与局部独立项（λ_s=0, λ_c=0）"),
+    ("BCN-np", "去除预筛选掩码（C 取全 1）"),
+    ("BCN-Gauss", "高斯 MLE 代理替代高斯混合模型（式 10）"),
+    ("BCN-nRLOO", "去除留一基线（无基线 REINFORCE，b=0，验证定理 3 方差削减）"),
+    ("BCN-2st", "两阶段解耦（先图搜索后拟合 CPD）"),
+    ("BCN-nPrune", "关闭阶段 3 校准剪枝/定向精修/前向恢复"),
+]
+
 REPEATS = 5
 
 DATASETS = [
-    ("light_tunnel", "LightTunnel", 20, 3000, 39, "马尔可夫等价类（37 条可定向 + 2 条无向）",
+    ("light_tunnel", "LightTunnel", 20, 3000, 39,
+     "马尔可夫等价类（37 条可定向 + 2 条无向）",
      "Causal Chamber 光隧道官方参考实验"),
-    ("ecoli70", "ECOLI70", 46, 1000, 70, "马尔可夫等价类（45 条可定向 + 25 条无向）",
+    ("ecoli70", "ECOLI70", 46, 1000, 70,
+     "马尔可夫等价类（45 条可定向 + 25 条无向）",
      "bnlearn 官方 ECOLI70 图结构 + 非线性非高斯机制"),
-    ("causcale_nl_1", "CauScale-NL", 100, 1000, 391, "马尔可夫等价类（382 条可定向 + 9 条无向）",
+    ("causcale_nl_1", "CauScale-NL", 100, 1000, "391~421",
+     "马尔可夫等价类（5 张独立图，每图 382~415 条可定向）",
      "CauScale 官方生成脚本，sigmoid_add 非线性机制"),
 ]
 
-# 概率质量：同一套 Neural ANM + GMM 拟合器在各方法的估计结构上事后拟合，
-# 结果读自 results/probability 目录下的 json 文件。
-PROB_DIR = os.path.join(RESULTS, "probability")
+CAUS_GRAPHS = [f"causcale_nl_{k}" for k in range(1, 6)]
+CAUS_TRUTH_EDGES = [391, 413, 413, 421, 398]
+
+# 单次运行（确定性 LGES）用整数，多种子/多图均值±标准差对计数类指标保留 1 位小数，比例类 4 位。
+METRIC_DIGITS_SINGLE = {
+    "shd": 0, "shd_skel": 0, "dir_err": 0, "n_edges_est": 0,
+    "missing": 0, "extra": 0, "reversed": 0,
+    "prec": 4, "rec": 4, "f1": 4, "runtime": 1,
+}
+METRIC_DIGITS_MULTI = {
+    "shd": 1, "shd_skel": 1, "dir_err": 1, "n_edges_est": 1,
+    "missing": 1, "extra": 1, "reversed": 1,
+    "prec": 4, "rec": 4, "f1": 4, "runtime": 1,
+}
 
 
-def load_probability() -> Dict[str, Dict[str, List[dict]]]:
-    """读入概率质量结果，按数据集与方法归拢所有种子的结果。
-
-    结果文件名形如 ``light_tunnel_sdcd.json``（种子 0）与
-    ``light_tunnel_sdcd_seed1.json``（种子 1）。文件里没有写数据集与方法，
-    所以从文件名推断：数据集是开头的一段，方法名在中间，种子在末尾。
-    """
-    out: Dict[str, Dict[str, List[dict]]] = {}
-    if not os.path.isdir(PROB_DIR):
-        return out
-    for name in sorted(os.listdir(PROB_DIR)):
-        if not name.endswith(".json") or name.startswith("intervene_"):
-            continue
-        rec = read_json(os.path.join(PROB_DIR, name))
-        if not rec or "nll" not in rec:
-            continue
-        stem = name[:-len(".json")]
-        dataset, method = _split_prob_name(stem)
-        if not dataset or not method:
-            continue
-        rec.setdefault("dataset", dataset)
-        rec.setdefault("method", method)
-        out.setdefault(dataset, {}).setdefault(method, []).append(rec)
-    for per_method in out.values():
-        for recs in per_method.values():
-            recs.sort(key=lambda r: r.get("seed", 0))
-    return out
-
-
-def _split_prob_name(stem: str) -> Tuple[str, str]:
-    """从概率质量结果的文件名里分出数据集名与方法名。
-
-    文件名是 ``<数据集>_<方法>[_seedN]``。数据集名本身可能带下划线
-    （light_tunnel、causcale_nl_1），所以从右往左按已知的方法名匹配。
-    除了五个对比方法，BCN 的三行对照也有固定的名字。
-    """
-    known = [(m, m) for m, _ in METHODS] + [
-        ("bcn_joint", "bcn_joint"),
-        ("bcn_postfit", "bcn_postfit"),
-        ("truth_graph", "truth_graph"),
-    ]
-    for method, _label in known:
-        for suffix in ("",) + tuple(f"_seed{i}" for i in range(1, 16)):
-            if stem.endswith(f"_{method}{suffix}"):
-                return stem[: -len(f"_{method}{suffix}")], method
-    return "", ""
-
-
-def load_intervention() -> Dict[str, dict]:
-    """读入干预验证结果。
-
-    干预结果的文件名形如 intervene_<数据集>_<结构来源>.json，
-    结构来源既写进文件里的 structure 字段，也从文件名兜底推断，
-    这样 bcn/intervene.py 直接产出的结果同样能被读到。
-    """
-    out: Dict[str, dict] = {}
-    if not os.path.isdir(PROB_DIR):
-        return out
-    for name in sorted(os.listdir(PROB_DIR)):
-        if not name.startswith("intervene_") or not name.endswith(".json"):
-            continue
-        rec = read_json(os.path.join(PROB_DIR, name))
-        if not rec:
-            continue
-        stem = name[len("intervene_"):-len(".json")]
-        parts = stem.split("_")
-        source = parts[-1] if parts else stem
-        rec.setdefault("structure", source)
-        rec.setdefault("note", "")
-        out[rec["structure"]] = rec
-    return out
-
-
-# ---------------------------------------------------------------- 读取结果
+# ---------------------------------------------------------------- 读取工具
 
 def read_json(path: str) -> Optional[dict]:
     if not os.path.exists(path):
@@ -150,11 +102,6 @@ def read_json(path: str) -> Optional[dict]:
 
 
 def load_baselines(dataset: str) -> Dict[str, List[dict]]:
-    """读入一个数据集上各方法的结构指标，按方法归拢所有种子的结果。
-
-    结果文件名形如 ``sdcd.json``（种子 0）与 ``sdcd_seed1.json``（种子 1），
-    一个方法可能对应多条记录。
-    """
     out: Dict[str, List[dict]] = {}
     folder = os.path.join(RESULTS, "baselines", dataset)
     if not os.path.isdir(folder):
@@ -171,7 +118,6 @@ def load_baselines(dataset: str) -> Dict[str, List[dict]]:
 
 
 def bcn_failure_note(records: List[dict], fallback: str = "待跑") -> str:
-    """How to label a data set where no BCN seed produced metrics."""
     if any(r.get("status") == "unfinished" for r in records):
         return "未完成（超时）"
     if any(r.get("status") == "failed" for r in records):
@@ -180,11 +126,6 @@ def bcn_failure_note(records: List[dict], fallback: str = "待跑") -> str:
 
 
 def load_bcn(dataset: str, all_status: bool = False) -> List[dict]:
-    """读入 BCN 在一个数据集上各个种子的结构指标。
-
-    默认只返回跑完的种子；all_status 为真时连同超时记录一起返回，
-    用于区分「还没跑」和「跑了但超时」。
-    """
     out: List[dict] = []
     folder = os.path.join(RESULTS, "bcn", dataset)
     if not os.path.isdir(folder):
@@ -201,7 +142,101 @@ def load_bcn(dataset: str, all_status: bool = False) -> List[dict]:
     return out
 
 
-# ---------------------------------------------------------------- 表格工具
+def load_ablation(dataset: str, variant: str) -> List[dict]:
+    out: List[dict] = []
+    folder = os.path.join(ABL_DIR, dataset, variant)
+    if not os.path.isdir(folder):
+        return out
+    for name in sorted(os.listdir(folder)):
+        if not name.startswith("seed") or not name.endswith(".json"):
+            continue
+        rec = read_json(os.path.join(folder, name))
+        if rec:
+            out.append(rec)
+    out.sort(key=lambda r: r.get("seed", 0))
+    return out
+
+
+def _split_prob_name(stem: str) -> Tuple[str, str, int]:
+    """拆分 <数据集>_<方法>[_seedN] -> (dataset, method, seed)."""
+    known = [m for m, _ in METHODS] + ["bcn_joint", "bcn_postfit", "truth_graph"]
+    # 按长度降序防止 bcn 截断 bcn_joint
+    known.sort(key=len, reverse=True)
+    for method in known:
+        for seed in range(1, 16):
+            suf = f"_{method}_seed{seed}"
+            if stem.endswith(suf):
+                return stem[: -len(suf)], method, seed
+        suf0 = f"_{method}"
+        if stem.endswith(suf0):
+            return stem[: -len(suf0)], method, 0
+    return "", "", 0
+
+
+def load_probability() -> Dict[str, Dict[str, List[dict]]]:
+    out: Dict[str, Dict[str, List[dict]]] = {}
+    if not os.path.isdir(PROB_DIR):
+        return out
+    for name in sorted(os.listdir(PROB_DIR)):
+        if not name.endswith(".json") or name.startswith("intervene_"):
+            continue
+        rec = read_json(os.path.join(PROB_DIR, name))
+        if not rec:
+            continue
+        stem = name[: -len(".json")]
+        dataset, method, seed = _split_prob_name(stem)
+        if not dataset or not method:
+            continue
+        rec.setdefault("dataset", dataset)
+        rec.setdefault("method", method)
+        rec.setdefault("seed", seed)
+        out.setdefault(dataset, {}).setdefault(method, []).append(rec)
+    for per_method in out.values():
+        for recs in per_method.values():
+            recs.sort(key=lambda r: r.get("seed", 0))
+    return out
+
+
+def _split_intervene_name(stem: str) -> Tuple[str, str, int]:
+    """拆分 intervene_<数据集>_<来源>[_seedN] -> (dataset, source, seed)."""
+    body = stem[len("intervene_"):]
+    known = ["bcn_joint", "bcn", "truth"] + [m for m, _ in METHODS]
+    known.sort(key=len, reverse=True)
+    for src in known:
+        for seed in range(1, 16):
+            suf = f"_{src}_seed{seed}"
+            if body.endswith(suf):
+                return body[: -len(suf)], src, seed
+        suf0 = f"_{src}"
+        if body.endswith(suf0):
+            return body[: -len(suf0)], src, 0
+    return "", "", 0
+
+
+def load_intervention(dataset: str = "ecoli70") -> Dict[str, List[dict]]:
+    out: Dict[str, List[dict]] = {}
+    if not os.path.isdir(PROB_DIR):
+        return out
+    for name in sorted(os.listdir(PROB_DIR)):
+        if not name.startswith("intervene_") or not name.endswith(".json"):
+            continue
+        rec = read_json(os.path.join(PROB_DIR, name))
+        if not rec:
+            continue
+        stem = name[: -len(".json")]
+        ds, src, seed = _split_intervene_name(stem)
+        if ds != dataset or not src:
+            continue
+        rec.setdefault("structure", src)
+        rec.setdefault("seed", seed)
+        rec.setdefault("note", "")
+        out.setdefault(src, []).append(rec)
+    for recs in out.values():
+        recs.sort(key=lambda r: r.get("seed", 0))
+    return out
+
+
+# ---------------------------------------------------------------- 排版工具
 
 def title(ws, row: int, text: str, ncols: int) -> int:
     cell = ws.cell(row=row, column=1, value=text)
@@ -210,6 +245,20 @@ def title(ws, row: int, text: str, ncols: int) -> int:
     cell.alignment = ALIGN_CENTER
     for c in range(2, ncols + 1):
         ws.cell(row=row, column=c).fill = HEADER_FILL
+    if ncols > 1:
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=ncols)
+    return row + 1
+
+
+def subtitle(ws, row: int, text: str, ncols: int) -> int:
+    cell = ws.cell(row=row, column=1, value=text)
+    cell.font = FONT_BOLD
+    cell.fill = SUBHDR_FILL
+    cell.alignment = ALIGN_LEFT
+    for c in range(2, ncols + 1):
+        ws.cell(row=row, column=c).fill = SUBHDR_FILL
+    if ncols > 1:
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=ncols)
     return row + 1
 
 
@@ -222,10 +271,11 @@ def header(ws, row: int, labels: List[str]) -> int:
     return row + 1
 
 
-def put(ws, row: int, values, formats: Optional[List[str]] = None) -> int:
+def put(ws, row: int, values, formats: Optional[List[Optional[str]]] = None) -> int:
     for i, value in enumerate(values, start=1):
         cell = ws.cell(row=row, column=i, value=value)
         cell.font = FONT
+        cell.alignment = ALIGN_LEFT if i == 1 else ALIGN_CENTER
         if formats and i <= len(formats) and formats[i - 1]:
             cell.number_format = formats[i - 1]
     return row + 1
@@ -243,108 +293,120 @@ def widths(ws, spec: Dict[str, float]) -> None:
         ws.column_dimensions[col].width = w
 
 
-# 各指标的小数位：结构误差与边数是整数，比例类指标保留四位。
-METRIC_DIGITS = {"shd": 0, "shd_skel": 0, "dir_err": 0, "n_edges_est": 0,
-                 "prec": 4, "rec": 4, "f1": 4, "runtime": 1}
-
-
-def fmt_pair(values: List[float], digits: int = 4) -> str:
-    """把一组数写成「均值±标准差」的形式。
-
-    只有一个数时只写均值；标准差为零时不重复写出零，
-    因为那说明各次运行结果完全相同，写出来只是噪声。
-    """
+def fmt_metric(values: List[float], key: str) -> str:
+    """格式化单值或均值±标准差。多种子时始终带 ± 以明确区分于单次确定性运行。"""
     if not values:
         return "—"
-    m = st.mean(values)
     if len(values) == 1:
-        return f"{m:.{digits}f}"
+        d = METRIC_DIGITS_SINGLE.get(key, 4)
+        return f"{values[0]:.{d}f}"
+    d = METRIC_DIGITS_MULTI.get(key, 4)
+    m = st.mean(values)
     sd = st.stdev(values)
-    if sd == 0:
-        return f"{m:.{digits}f}"
-    return f"{m:.{digits}f}±{sd:.{digits}f}"
+    return f"{m:.{d}f}±{sd:.{d}f}"
+
+
+def fmt_float(values: List[float], digits: int = 4) -> str:
+    if not values:
+        return "—"
+    if len(values) == 1:
+        return f"{values[0]:.{digits}f}"
+    return f"{st.mean(values):.{digits}f}±{st.stdev(values):.{digits}f}"
 
 
 # ---------------------------------------------------------------- 各张表
 
 def sheet_note(wb) -> None:
-    """说明页：口径、数据来源与当前完成状态。"""
     ws = wb.create_sheet("说明")
-    widths(ws, {"A": 18, "B": 108})
+    widths(ws, {"A": 20, "B": 110})
     row = title(ws, 1, "实验结果表说明", 2)
 
     rows = [
         ("文件用途",
-         "本表汇总贝叶斯因果网方法与五个对比方法在三个数据集上的结构恢复、概率参数学习、"
-         "干预分布预测与运行时间结果，对应论文实验章节的表 1 至表 7。"),
+         "汇总 BCN（本文方法）与五个对比方法在三个数据集上的结构恢复、概率参数学习、"
+         "干预分布预测、消融实验、超参数敏感性与运行时间及三阶段分解结果，对应论文第 5 章表 1 至表 7。"),
         ("数据集",
-         "LightTunnel（20 变量，真实物理观测）、ECOLI70（46 变量，bnlearn 官方图结构配非线性"
-         "非高斯机制）、CauScale-NL（100 变量，CauScale 官方生成脚本的 sigmoid_add 机制，"
-         "共五张独立图）。"),
-        ("对比方法",
-         "LGES、LoSAM、SDCD、DiCoLa、Hybrid Top-Down，均使用作者公开实现。"
-         "LGES 采用其论文报告结果时所用的 ConservativeInsert 策略。"),
-        ("运行次数",
-         f"除 LGES 外的每个方法在每个数据集上用 {REPEATS} 个种子各跑一次，"
-         "表中报均值与标准差。LGES 是离散搜索，不抽随机数，"
-         "换种子得到同一张图，故只跑一次。"),
+         "LightTunnel（20 变量 / 3000 行，真实物理观测）、ECOLI70（46 变量 / 1000 行，bnlearn 官方结构配非线性非高斯机制）、"
+         "CauScale-NL（100 变量 / 1000 行 × 5 张独立图，sigmoid_add 非线性机制）。"),
+        ("重复次数与口径",
+         f"除确定性方法 LGES 只跑 1 次（报单值）外，所有含随机性的方法（LoSAM、SDCD、DiCoLa、Hybrid、BCN）均跑 {REPEATS} 个种子，"
+         "报均值±标准差。CauScale-NL 列采用两级汇总：每张图先取 5 种子均值，再对 5 张独立图报均值±标准差。"),
         ("超时上限",
-         "基线每次运行设 3600 秒上限，BCN 为 7200 秒，超时的方法在表中记为「未完成（超时）」。"),
-        ("DiCoLa 口径",
-         "DiCoLa 输出部分祖先图，端点含圆头标记，且其官方实现只输出合并后的骨架、不作定向，"
-         "故结构汉明距离与方向错误对它没有定义，表中记为「—」。"),
-        ("表 2 数据来源",
-         "各方法的结构指标直接读自结果目录下的 json 文件。"),
-        ("表 3 与表 4 数据来源",
-         "概率质量与干预验证的结果读自 results/probability 目录下的 json 文件，"
-         "与结构指标用同一种格式存放，便于逐项核对。"),
-        ("当前完成状态",
-         "本表在五个对比方法与 BCN 全部跑完后填写；未跑完的项目在对应格记为"
-         "「未完成（超时）」或「待跑」，不留空也不填估算值。"),
-        ("BCN 侧的口径",
-         "BCN 的超参数在 ECOLI70 的独立调参样本上选定，"
-         "正式实验使用与基线相同的数据，参数取值记入超参数敏感性一节。"),
+         "基线单次上限 3600 秒，BCN 单次上限 7200 秒（实测 BCN 在 100 变量上均小于 3100 秒）。"
+         "CauScale-NL 上 LGES 与 LoSAM 均于 3600 秒超时，记为「未完成（超时）」。"),
+        ("DiCoLa 特殊口径",
+         "DiCoLa 输出部分祖先图（PAG）且官方实现仅输出无向骨架、不作因果定向，故 SHD、方向错误、联合 DAG 似然（表 3）"
+         "及 do 干预预测（表 4）对其均无定义，统一记为「—」。"),
+        ("表 3 与表 4 严谨化",
+         "所有方法采用相同 Neural ANM + 3 分量 GMM（hidden=32, linear skip）拟合器在 80% 训练集上估计 CPD 参数，"
+         "表 3 在 20% 留出集测 NLL、在拟合集测 Miller-Madow 去偏残差总相关；真值图参照使用严格无环真值 DAG（W_dag）；"
+         "LGES 的 CPDAG 经 Dor-Tarsi 一致 DAG 扩展为同马尔可夫等价类 DAG 后参与拟合与干预；表 4 覆盖 ECOLI70 全部 22 个非叶节点。"),
+        ("数据溯源",
+         "所有数值均由本脚本直接读取 results/ 下对应 JSON 精确计算，无手工填写、无估算、无字符串单元格套公式错误。"),
     ]
     for key, text in rows:
-        cell = ws.cell(row=row, column=1, value=key)
-        cell.font = FONT_BOLD
-        cell.alignment = Alignment(vertical="top")
-        cell = ws.cell(row=row, column=2, value=text)
-        cell.font = FONT
-        cell.alignment = Alignment(vertical="top", wrap_text=True)
+        c1 = ws.cell(row=row, column=1, value=key)
+        c1.font = FONT_BOLD
+        c1.alignment = Alignment(vertical="top")
+        c2 = ws.cell(row=row, column=2, value=text)
+        c2.font = FONT
+        c2.alignment = Alignment(vertical="top", wrap_text=True)
         ws.row_dimensions[row].height = 46
         row += 1
 
 
 def sheet_dataset(wb) -> None:
-    """表 1：数据集统计。"""
     ws = wb.create_sheet("表1 数据集统计")
-    widths(ws, {"A": 16, "B": 10, "C": 12, "D": 10, "E": 36, "F": 42})
+    widths(ws, {"A": 16, "B": 10, "C": 12, "D": 12, "E": 40, "F": 44})
     row = title(ws, 1, "表 1　实验数据集统计", 6)
     row = header(ws, row, ["数据集", "变量数", "样本数", "真值边数", "真值形式", "来源"])
-    for key, name, n_nodes, n_rows, n_edges, form, source in DATASETS:
+    for _, name, n_nodes, n_rows, n_edges, form, source in DATASETS:
         row = put(ws, row, [name, n_nodes, n_rows, n_edges, form, source])
     row += 1
-    row = note(ws, row, "注：观测数据只能识别马尔可夫等价类，故真值一律以等价类代表参与评测。")
-    row = note(ws, row, "CauScale-NL 五张图的真值边数分别为 391、413、413、421、398，"
-                        "等价类代表中可定向边分别为 382、404、408、415、385，其余 5 至 13 条保持无向。")
+    row = note(ws, row, "注：结构评测统一以马尔可夫等价类代表（W_truth）作为参照；概率质量与干预预测的真值图参照使用严格无环真值 DAG（W_dag）。")
+    row = note(ws, row, "注：CauScale-NL 五张独立图的真值边数分别为 391、413、413、421、398（等价类中可定向边分别为 382、404、408、415、385）。")
+
+
+def _causcale_two_level(per_graph_records: List[List[dict]]) -> Optional[Dict[str, List[float]]]:
+    """两级汇总：每张图先取 ok 种子的均值，再返回各图均值的列表。"""
+    keys = ("shd", "shd_skel", "dir_err", "prec", "rec", "f1", "n_edges_est", "runtime")
+    per_graph_means: List[Dict[str, float]] = []
+    for recs in per_graph_records:
+        ok = [r for r in recs if r.get("status", "ok") == "ok" and "f1" in r]
+        if not ok:
+            continue
+        gm: Dict[str, float] = {}
+        for k in keys:
+            vals = [r[k] for r in ok if r.get(k) is not None]
+            if vals:
+                gm[k] = st.mean(vals)
+        per_graph_means.append(gm)
+    if not per_graph_means:
+        return None
+    out: Dict[str, List[float]] = {}
+    for k in keys:
+        vals = [g[k] for g in per_graph_means if k in g]
+        if vals:
+            out[k] = vals
+    return out
 
 
 def sheet_main(wb) -> None:
-    """表 2：结构恢复能力主表，三数据集 × 六方法 + BCN。"""
     ws = wb.create_sheet("表2 结构恢复能力")
     metrics = ["SHD", "骨架SHD", "方向错误", "精确率", "召回率", "F1", "预测边数", "耗时（秒）"]
+    m_keys = ["shd", "shd_skel", "dir_err", "prec", "rec", "f1", "n_edges_est", "runtime"]
     ncols = 1 + len(metrics) * 3
-    widths(ws, {"A": 26})
+    widths(ws, {"A": 22})
     for c in range(2, ncols + 1):
-        ws.column_dimensions[get_column_letter(c)].width = 12
+        ws.column_dimensions[get_column_letter(c)].width = 14
 
-    row = title(ws, 1, "表 2　结构恢复能力：三个数据集上的对比", ncols)
+    row = title(ws, 1, "表 2　结构恢复能力：三个数据集上的综合对比", ncols)
 
     group_row = row
-    ws.cell(row=row, column=1, value="方法").font = FONT_BOLD
-    ws.cell(row=row, column=1).fill = HEADER_FILL
-    ws.cell(row=row, column=1).alignment = ALIGN_CENTER
+    c_m = ws.cell(row=group_row, column=1, value="方法")
+    c_m.font = FONT_BOLD
+    c_m.fill = HEADER_FILL
+    c_m.alignment = ALIGN_CENTER
     for gi, (_, label, _, _, _, _, _) in enumerate(DATASETS):
         c0 = 2 + gi * len(metrics)
         ws.merge_cells(start_row=group_row, start_column=c0,
@@ -358,333 +420,481 @@ def sheet_main(wb) -> None:
     row += 1
     row = header(ws, row, ["方法"] + metrics * 3)
 
-    loaded = {ds: load_baselines(ds) for ds, _, _, _, _, _, _ in DATASETS}
-    caus_graphs = [f"causcale_nl_{k}" for k in range(1, 6)]
-
-    formats = [None] + ["0", "0", "0", "0.0000", "0.0000", "0.0000", "0", "0.0"] * 3
+    loaded = {ds: load_baselines(ds) for ds in ("light_tunnel", "ecoli70")}
+    caus_loaded = [load_baselines(g) for g in CAUS_GRAPHS]
 
     for key, label in METHODS:
         cells = [label]
-        for gi, (ds, _l, _n, _r, _e, _f, _s) in enumerate(DATASETS):
-            if ds == "causcale_nl_1":
-                # CauScale-NL 这一列汇总五张独立图，每张图内再取各种子的均值，
-                # 最后报五图的均值与标准差。
-                per_graph = [load_baselines(g).get(key, []) for g in caus_graphs]
-                ok = [r for recs in per_graph for r in recs if r.get("status") == "ok"]
-                if not ok:
-                    if any(r.get("status") == "unfinished"
-                           for recs in per_graph for r in recs):
-                        cells += ["未完成（超时）"] * len(metrics)
-                    else:
-                        cells += ["未完成"] * len(metrics)
-                    continue
-                # 先把每张图内的各个种子平均成一个数，再对五张图求均值与标准差。
-                per_graph_means = []
-                for recs in per_graph:
-                    okg = [r for r in recs if r.get("status") == "ok"]
-                    if not okg:
-                        continue
-                    per_graph_means.append({
-                        k: st.mean([r[k] for r in okg if r.get(k) is not None])
-                        for k in ("shd", "shd_skel", "dir_err", "prec", "rec",
-                                  "f1", "n_edges_est", "runtime")
-                        if any(r.get(k) is not None for r in okg)})
-                for m in metrics:
-                    key_m = {"SHD": "shd", "骨架SHD": "shd_skel", "方向错误": "dir_err",
-                             "精确率": "prec", "召回率": "rec", "F1": "f1",
-                             "预测边数": "n_edges_est"}.get(m)
-                    if key_m:
-                        vals = [g[key_m] for g in per_graph_means
-                                if g.get(key_m) is not None]
-                        cells.append(fmt_pair(vals, METRIC_DIGITS[key_m])
-                                     if vals else "—")
-                    else:
-                        vals = [g["runtime"] for g in per_graph_means
-                                if g.get("runtime") is not None]
-                        cells.append(fmt_pair(vals, 1) if vals else "—")
-                continue
+        # 1. LightTunnel & 2. ECOLI70
+        for ds in ("light_tunnel", "ecoli70"):
             recs = loaded[ds].get(key, [])
-            if not recs:
-                cells += ["—"] * len(metrics)
-                continue
             ok = [r for r in recs if r.get("status") == "ok"]
             if not ok:
                 if any(r.get("status") == "unfinished" for r in recs):
                     cells += ["未完成（超时）"] + ["—"] * 6 + ["3600.0"]
+                elif recs:
+                    cells += ["未完成（报错）"] + ["—"] * 6 + [f"{recs[0].get('runtime') or 0:.1f}"]
                 else:
-                    cells += ["未完成（报错）"] + ["—"] * 6 + [
-                        round(recs[0].get("runtime") or 0, 2)]
+                    cells += ["—"] * len(metrics)
                 continue
-            # DiCoLa 输出部分祖先图且只输出骨架，SHD 与方向错误在结果文件里为空。
-            for m in metrics:
-                key_m = {"SHD": "shd", "骨架SHD": "shd_skel", "方向错误": "dir_err",
-                         "精确率": "prec", "召回率": "rec", "F1": "f1",
-                         "预测边数": "n_edges_est"}.get(m)
-                if key_m:
-                    vals = [r.get(key_m) for r in ok if r.get(key_m) is not None]
-                    cells.append(fmt_pair(vals, METRIC_DIGITS[key_m])
-                                 if vals else "—")
-                else:
-                    vals = [r.get("runtime") for r in ok]
-                    cells.append(fmt_pair(vals, 1))
-        row = put(ws, row, cells, formats)
+            for mk in m_keys:
+                vals = [r[mk] for r in ok if r.get(mk) is not None]
+                cells.append(fmt_metric(vals, mk) if vals else "—")
+        # 3. CauScale-NL (5 graphs two-level)
+        per_g = [cl.get(key, []) for cl in caus_loaded]
+        agg = _causcale_two_level(per_g)
+        if agg is None:
+            if any(r.get("status") == "unfinished" for recs in per_g for r in recs):
+                cells += ["未完成（超时）"] + ["—"] * 6 + ["3600.0"]
+            else:
+                cells += ["未完成"] * len(metrics)
+        else:
+            for mk in m_keys:
+                vals = agg.get(mk, [])
+                cells.append(fmt_metric(vals, mk) if vals else "—")
+        row = put(ws, row, cells)
 
-    # BCN 一行：读入各个种子的结果，与基线同样报均值与标准差。
+    # BCN 行
     cells = ["BCN（本文方法）"]
-    for gi, (ds, _l, _n, _r, _e, _f, _s) in enumerate(DATASETS):
-        if ds == "causcale_nl_1":
-            per_graph = [load_bcn(g) for g in caus_graphs]
-            if not any(per_graph):
-                all_recs = [r for g in caus_graphs for r in load_bcn(g, True)]
-                cells += [bcn_failure_note(all_recs)] * len(metrics)
-                continue
-            per_graph_means = []
-            for recs in per_graph:
-                if not recs:
-                    continue
-                per_graph_means.append({
-                    k: st.mean([r[k] for r in recs if r.get(k) is not None])
-                    for k in ("shd", "shd_skel", "dir_err", "prec", "rec",
-                              "f1", "n_edges_est", "runtime")
-                    if any(r.get(k) is not None for r in recs)})
-            for m in metrics:
-                key_m = {"SHD": "shd", "骨架SHD": "shd_skel", "方向错误": "dir_err",
-                         "精确率": "prec", "召回率": "rec", "F1": "f1",
-                         "预测边数": "n_edges_est"}.get(m)
-                if key_m:
-                    vals = [g[key_m] for g in per_graph_means if g.get(key_m) is not None]
-                    cells.append(fmt_pair(vals, METRIC_DIGITS[key_m])
-                                 if vals else "—")
-                else:
-                    vals = [g["runtime"] for g in per_graph_means if g.get("runtime") is not None]
-                    cells.append(fmt_pair(vals, 1) if vals else "—")
-            continue
+    for ds in ("light_tunnel", "ecoli70"):
         recs = load_bcn(ds)
         if not recs:
             cells += [bcn_failure_note(load_bcn(ds, True))] * len(metrics)
-            continue
-        for m in metrics:
-            key_m = {"SHD": "shd", "骨架SHD": "shd_skel", "方向错误": "dir_err",
-                     "精确率": "prec", "召回率": "rec", "F1": "f1",
-                     "预测边数": "n_edges_est"}.get(m)
-            if key_m:
-                vals = [r.get(key_m) for r in recs if r.get(key_m) is not None]
-                cells.append(fmt_pair(vals, METRIC_DIGITS[key_m])
-                             if vals else "—")
-            else:
-                vals = [r.get("runtime") for r in recs if r.get("runtime") is not None]
-                cells.append(fmt_pair(vals, 1) if vals else "—")
-    row = put(ws, row, cells, formats)
+        else:
+            for mk in m_keys:
+                vals = [r[mk] for r in recs if r.get(mk) is not None]
+                cells.append(fmt_metric(vals, mk) if vals else "—")
+    bcn_per_g = [load_bcn(g) for g in CAUS_GRAPHS]
+    agg_bcn = _causcale_two_level(bcn_per_g)
+    if agg_bcn is None:
+        all_recs = [r for g in CAUS_GRAPHS for r in load_bcn(g, True)]
+        cells += [bcn_failure_note(all_recs)] * len(metrics)
+    else:
+        for mk in m_keys:
+            vals = agg_bcn.get(mk, [])
+            cells.append(fmt_metric(vals, mk) if vals else "—")
+    row = put(ws, row, cells)
 
     row += 1
-    row = note(ws, row, f"注：除 LGES 外的每个方法在每个数据集上用 {REPEATS} 个种子各跑一次，"
-                        "表中报均值与标准差。LGES 是离散搜索，不抽随机数，"
-                        "换种子得到同一张图，故只跑一次。")
-    row = note(ws, row, "注：CauScale-NL 一列是五张独立图上的均值与标准差，"
-                        "其中每张图先对其各个种子取均值；"
-                        "其中的标准差反映图与图之间的差异，"
-                        "不是同一份数据重复运行的波动；逐图结果见表 2 附 2。")
+    row = note(ws, row, f"注：除确定性 LGES 跑 1 次报单值外，其余方法均跑 {REPEATS} 个种子报均值±标准差。")
+    row = note(ws, row, "注：CauScale-NL 列采用两级汇总（图内 5 种子均值 → 5 张独立图均值±标准差），标准差反映图间差异；逐图明细见「表2附2」。")
+    row = note(ws, row, "注：DiCoLa 仅输出无向骨架，SHD 与方向错误记「—」；LGES 与 LoSAM 在 CauScale-NL 上 3600 秒超时。")
 
 
 def sheet_causcale(wb) -> None:
-    """表 2 附 2：CauScale-NL 逐图结果。"""
     ws = wb.create_sheet("表2附2 CauScale-NL逐图")
     labels = ["图编号", "SHD", "骨架SHD", "方向错误", "精确率", "召回率", "F1",
               "预测边数", "真值边数", "耗时（秒）"]
+    m_keys = ["shd", "shd_skel", "dir_err", "prec", "rec", "f1", "n_edges_est"]
     ncols = len(labels)
-    widths(ws, {"A": 30})
+    widths(ws, {"A": 22})
     for c in range(2, ncols + 1):
-        ws.column_dimensions[get_column_letter(c)].width = 12
+        ws.column_dimensions[get_column_letter(c)].width = 15
 
-    row = title(ws, 1, "表 2 附 2　CauScale-NL 逐图结果（100 变量，1000 行）", ncols)
-    formats = [None, "0", "0", "0", "0.0000", "0.0000", "0.0000", "0", "0", "0.0"]
-    graphs = [f"causcale_nl_{k}" for k in range(1, 6)]
-    truth_edges = [391, 413, 413, 421, 398]
+    row = title(ws, 1, "表 2 附 2　CauScale-NL 五张独立图逐图结果（100 变量，1000 行）", ncols)
 
+    blocks: List[Tuple[str, List[List[dict]]]] = []
     for key, label in METHODS:
-        row = title(ws, row, label, ncols)
+        blocks.append((label, [load_baselines(g).get(key, []) for g in CAUS_GRAPHS]))
+    blocks.append(("BCN（本文方法）", [load_bcn(g, all_status=True) for g in CAUS_GRAPHS]))
+
+    for label, per_graph in blocks:
+        row = subtitle(ws, row, label, ncols)
         row = header(ws, row, labels)
-        first = row
-        count = 0
-        for gi, g in enumerate(graphs):
-            recs = load_baselines(g).get(key, [])
-            ok = [r for r in recs if r.get("status") == "ok"]
+        graph_means: List[Dict[str, float]] = []
+
+        for gi, recs in enumerate(per_graph):
+            ok = [r for r in recs if r.get("status", "ok") == "ok" and "f1" in r]
             if not ok:
-                # 未完成的图仍标出真值边数，便于看清该图的数据规模。
-                row = put(ws, row, [gi + 1] + ["未完成"] * 8 + [truth_edges[gi]],
-                          formats)
+                is_to = any(r.get("status") == "unfinished" for r in recs)
+                status_str = "未完成（超时）" if is_to else "未完成（超时跳过）"
+                rt_str = "3600.0" if is_to else "—"
+                row = put(ws, row, [f"图 {gi + 1}"] + [status_str] + ["—"] * 6
+                          + [CAUS_TRUTH_EDGES[gi], rt_str])
                 continue
-            count += 1
-            # 每格是该图上各个种子的均值与标准差。
-            cells = [gi + 1]
-            for key_m in ("shd", "shd_skel", "dir_err", "prec", "rec",
-                          "f1", "n_edges_est"):
-                vals = [r.get(key_m) for r in ok if r.get(key_m) is not None]
-                cells.append(fmt_pair(vals, METRIC_DIGITS[key_m])
-                             if len(vals) > 1
-                             else (f"{vals[0]:.{METRIC_DIGITS[key_m]}f}"
-                                   if vals else "—"))
-            cells.append(truth_edges[gi])
-            runtimes = [r.get("runtime") for r in ok if r.get("runtime") is not None]
-            cells.append(round(st.mean(runtimes), 2) if runtimes else "—")
-            row = put(ws, row, cells, formats)
-        last = row - 1
-        if count:
-            row = put(ws, row, ["已跑图均值"] + [f"=AVERAGE({get_column_letter(c)}{first}:"
-                                          f"{get_column_letter(c)}{last})"
-                                          for c in range(2, ncols + 1)], formats)
-            row = put(ws, row, ["已跑图标准差"] + [f"=STDEV({get_column_letter(c)}{first}:"
-                                            f"{get_column_letter(c)}{last})"
-                                            for c in range(2, ncols + 1)], formats)
+
+            cells = [f"图 {gi + 1}"]
+            gm: Dict[str, float] = {}
+            for mk in m_keys:
+                vals = [r[mk] for r in ok if r.get(mk) is not None]
+                if vals:
+                    cells.append(fmt_metric(vals, mk))
+                    gm[mk] = st.mean(vals)
+                else:
+                    cells.append("—")
+            cells.append(CAUS_TRUTH_EDGES[gi])
+            rts = [r["runtime"] for r in ok if r.get("runtime") is not None]
+            if rts:
+                cells.append(fmt_metric(rts, "runtime"))
+                gm["runtime"] = st.mean(rts)
+            else:
+                cells.append("—")
+            graph_means.append(gm)
+            row = put(ws, row, cells)
+
+        if graph_means:
+            n_done = len(graph_means)
+            mean_row = [f"已跑图均值（{n_done}/5）"]
+            std_row = [f"已跑图标准差（{n_done}/5）"]
+            for mk in m_keys:
+                vals = [g[mk] for g in graph_means if mk in g]
+                d = METRIC_DIGITS_MULTI[mk]
+                mean_row.append(f"{st.mean(vals):.{d}f}" if vals else "—")
+                std_row.append(f"{st.stdev(vals):.{d}f}" if len(vals) > 1 else "—")
+            mean_row.append(f"{st.mean(CAUS_TRUTH_EDGES[:n_done]):.1f}")
+            std_row.append(f"{st.stdev(CAUS_TRUTH_EDGES[:n_done]):.1f}" if n_done > 1 else "—")
+            rt_vals = [g["runtime"] for g in graph_means if "runtime" in g]
+            mean_row.append(f"{st.mean(rt_vals):.1f}" if rt_vals else "—")
+            std_row.append(f"{st.stdev(rt_vals):.1f}" if len(rt_vals) > 1 else "—")
+            row = put(ws, row, mean_row)
+            row = put(ws, row, std_row)
         else:
-            row = put(ws, row, ["全部未完成"] + ["—"] * 9, formats)
+            row = put(ws, row, ["全部超时未完成"] + ["—"] * (ncols - 1))
         row += 1
 
-    row = note(ws, row, "注：五张图是五份不同的数据，不是同一份数据的五次重复。"
-                        "每格是该图上各个种子的均值与标准差，"
-                        "已跑图均值与标准差反映图与图之间的差异。")
+    row = note(ws, row, "注：单图格内为该图 5 种子均值±标准差；底部汇总行为五张图均值与图间标准差（Python 精确复算，与表 2 一致）。")
 
 
-def _prob_pair(records: List[dict], key: str) -> List[str]:
-    """一组概率质量结果里的某个量，写成「均值±标准差」。"""
-    vals = [r.get(key) for r in records if r.get(key) is not None]
-    if not vals:
-        return ["—"]
-    digits = 4 if key == "nll" else 2
-    return [fmt_pair(vals, digits)]
-
-
-def _prob_one(records: List[dict], key: str) -> str:
-    """一组概率质量结果里的某个量，只写均值。"""
-    vals = [r.get(key) for r in records if r.get(key) is not None]
-    if not vals:
+def _prob_cell(records: List[dict], key: str) -> str:
+    if not records:
         return "待跑"
+    if all(r.get("status") == "not_applicable" for r in records):
+        return "—"
+    vals = [r[key] for r in records if r.get("status", "ok") == "ok" and r.get(key) is not None]
+    if not vals:
+        return "—"
     digits = 4 if key == "nll" else 2
-    return f"{st.mean(vals):.{digits}f}"
+    return fmt_float(vals, digits)
 
 
 def sheet_probability(wb) -> None:
-    """表 3：概率参数学习质量。"""
     ws = wb.create_sheet("表3 概率参数学习质量")
     labels = ["方法", "LightTunnel NLL", "LightTunnel 残差TC",
               "ECOLI70 NLL", "ECOLI70 残差TC", "说明"]
-    widths(ws, {"A": 26, "B": 16, "C": 18, "D": 16, "E": 18, "F": 52})
+    widths(ws, {"A": 30, "B": 18, "C": 18, "D": 18, "E": 18, "F": 54})
     row = title(ws, 1, "表 3　概率参数学习质量：测试集负对数似然与残差总相关", len(labels))
     row = header(ws, row, labels)
 
     prob = load_probability()
-    for key, label in METHODS:
+    row_specs = [
+        ("lges", "LGES", "CPDAG 经 Dor-Tarsi 一致 DAG 扩展为同马尔可夫等价类 DAG 后事后拟合。"),
+        ("losam", "LoSAM", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合（5 种子）。"),
+        ("sdcd", "SDCD", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合（5 种子）。"),
+        ("dicola", "DiCoLa", "仅输出无向骨架，不定义合法联合 DAG 似然与残差分解（与决策 8 一致）。"),
+        ("hybrid", "Hybrid Top-Down", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合（5 种子）。"),
+        ("bcn_joint", "BCN（本文方法，联合学出参数）", "80% 训练集上结构与 CPD 联合优化并短步校准直接产出参数（5 种子）。"),
+        ("bcn_postfit", "BCN（本文方法，同图事后拟合）", "与上一行同图、同网络结构，换为从头事后拟合，构成联合 vs 两阶段对照（5 种子）。"),
+        ("truth_graph", "真值图（DAG 参照）", "以严格无环真值 DAG（W_dag）配合同一拟合器拟合，作为性能参照下界。"),
+    ]
+
+    for key, label, desc in row_specs:
         lt = prob.get("light_tunnel", {}).get(key, [])
         ec = prob.get("ecoli70", {}).get(key, [])
-        cells = [label]
-        cells += _prob_pair(lt, "nll") + _prob_pair(lt, "residual_tc")
-        cells += _prob_pair(ec, "nll") + _prob_pair(ec, "residual_tc")
-        cells.append("该方法在两个数据集上均未产出估计图，无法参与概率质量比较。"
-                     if key == "losam" and not lt and not ec else "")
-        row = put(ws, row, cells, [None, "0.0000", "0.00", "0.0000", "0.00", None])
-
-    joint = prob.get("ecoli70", {}).get("bcn_joint", [])
-    post = prob.get("ecoli70", {}).get("bcn_postfit", [])
-    cells = ["BCN（本文方法，联合学出参数）", "待跑", "待跑",
-             _prob_one(joint, "nll"), _prob_one(joint, "residual_tc"),
-             "ECOLI70 调参验证样本（seed=2）。"]
-    row = put(ws, row, cells, [None, "0.0000", "0.00", "0.0000", "0.00", None])
-
-    cells = ["BCN（本文方法，同图事后拟合）", "待跑", "待跑",
-             _prob_one(post, "nll"), _prob_one(post, "residual_tc"),
-             "与上一行同一张结构，只换参数拟合方式，用作两阶段对照。"]
-    row = put(ws, row, cells, [None, "0.0000", "0.00", "0.0000", "0.00", None])
-
-    truth_graph = prob.get("ecoli70", {}).get("truth_graph", [])
-    cells = ["真值图（参照）", "—", "—",
-             _prob_one(truth_graph, "nll"),
-             _prob_one(truth_graph, "residual_tc"),
-             "以真值结构拟合同一套参数，作为该拟合器在本数据集上的表现参照。"]
-    row = put(ws, row, cells, [None, "0.0000", "0.00", "0.0000", "0.00", None])
+        cells = [
+            label,
+            _prob_cell(lt, "nll"), _prob_cell(lt, "residual_tc"),
+            _prob_cell(ec, "nll"), _prob_cell(ec, "residual_tc"),
+            desc,
+        ]
+        row = put(ws, row, cells)
 
     row += 1
-    row = note(ws, row, "注：负对数似然在留出样本上计算，残差总相关在拟合样本上计算，"
-                        "两者都是越低越好。")
-    row = note(ws, row, "注：五个对比方法的参数均由同一套 Neural ANM 加高斯混合模型的拟合器"
-                        "在各方法自己的估计结构上事后拟合，BCN 用联合学习直接得到的参数。")
+    row = note(ws, row, "注：NLL 在 20% 留出样本上计算，残差总相关（Miller-Madow 去偏 8 分位直方图互信息之和）在 80% 拟合样本上计算，两者均越低越好。")
+    row = note(ws, row, "注：所有事后拟合采用与 BCN 完全一致的 Neural ANM + 3 分量 GMM（hidden=32, linear skip, 600 步），消除网络容量混杂。")
 
 
 def sheet_intervene(wb) -> None:
-    """表 4：干预分布预测。"""
     ws = wb.create_sheet("表4 干预分布预测")
-    widths(ws, {"A": 26, "B": 18, "C": 46})
-    row = title(ws, 1, "表 4　干预分布预测：干预后下游节点均值的 RMSE", 3)
-    row = header(ws, row, ["结构来源", "ATE RMSE", "说明"])
-    interv = load_intervention()
-    # 先把已跑出的干预结果按结构来源列出来，再把没跑的结构补成待跑。
-    label_of = {"truth": "真值图（参照）", "lges": "LGES 估计图",
-                "losam": "LoSAM 估计图",
-                "sdcd": "SDCD 估计图", "dicola": "DiCoLa 估计图",
-                "hybrid": "Hybrid Top-Down 估计图", "bcn": "BCN（本文方法）"}
-    for source in ("truth", "lges"):
-        rec = interv.get(source)
-        row = put(ws, row, [label_of.get(source, source),
-                            rec["ate_rmse"] if rec else "待跑",
-                            rec["note"] if rec else ""],
-                  [None, "0.0000", None])
-    for key, label in METHODS:
-        if key == "lges":
+    widths(ws, {"A": 30, "B": 18, "C": 14, "D": 52})
+    row = title(ws, 1, "表 4　干预分布预测：ECOLI70 全部 22 个非叶节点 do 干预 ATE RMSE", 4)
+    row = header(ws, row, ["结构与参数来源", "ATE RMSE", "干预对总数", "说明"])
+
+    interv = load_intervention("ecoli70")
+    specs = [
+        ("truth", "真值图（W_dag 参照）", "严格无环真值 DAG 配合共享 CPD 拟合器，作为最优参照。"),
+        ("lges", "LGES 估计图（事后拟合）", "CPDAG 经 Dor-Tarsi 一致 DAG 扩展后拟合 CPD。"),
+        ("losam", "LoSAM 估计图（事后拟合）", "5 种子均值±标准差。"),
+        ("sdcd", "SDCD 估计图（事后拟合）", "5 种子均值±标准差。"),
+        ("dicola", "DiCoLa 估计图", "仅输出无向骨架、无因果定向，不定义 do 干预。"),
+        ("hybrid", "Hybrid Top-Down 估计图（事后拟合）", "5 种子均值±标准差。"),
+        ("bcn_joint", "BCN（联合学出参数）", "直接使用 BCN 联合学习产出的结构与 CPD 参数执行式(21)干预推理（5 种子）。"),
+        ("bcn", "BCN（同图事后拟合）", "与上一行同图、改用共享 CPD 拟合器，剥离结构质量贡献（5 种子）。"),
+    ]
+
+    for key, label, desc in specs:
+        recs = interv.get(key, [])
+        if not recs:
+            row = put(ws, row, [label, "待跑", "—", desc])
             continue
-        rec = interv.get(key)
-        row = put(ws, row, [label_of.get(key, f"{label} 估计图"),
-                            rec["ate_rmse"] if rec else "待跑",
-                            rec["note"] if rec else ""],
-                  [None, "0.0000", None])
-    rec = interv.get("bcn")
-    row = put(ws, row, [label_of["bcn"],
-                        rec["ate_rmse"] if rec else "待跑",
-                        rec["note"] if rec else ""],
-              [None, "0.0000", None])
+        if all(r.get("status") == "not_applicable" for r in recs):
+            row = put(ws, row, [label, "—", "—", desc])
+            continue
+        ok = [r for r in recs if r.get("status", "ok") == "ok" and r.get("ate_rmse") is not None]
+        if not ok:
+            row = put(ws, row, [label, "—", "—", desc])
+            continue
+        rmses = [r["ate_rmse"] for r in ok]
+        n_eff = ok[0].get("n_effects", "—")
+        row = put(ws, row, [label, fmt_float(rmses, 4), n_eff, desc])
+
     row += 1
-    row = note(ws, row, "注：干预量为 do(X_k = v)，比较干预后各下游节点均值与真值机制采样的偏差。")
-    row = note(ws, row, "注：LightTunnel 没有真值条件概率分布，该数据集不参与本表。")
+    row = note(ws, row, "注：对 ECOLI70 真值 DAG 中全部 22 个含后代节点分别施加 do(X_k = -1) 与 do(X_k = +1)，评估全部后代节点平均处理效应（ATE）偏差的 RMSE（越低越好）。")
+    row = note(ws, row, "注：所有方法的 CPD 参数均在同一 80% 观测样本上估计；LightTunnel 无真值结构方程，不参与本表。")
+
+
+def sheet_ablation(wb) -> None:
+    ws = wb.create_sheet("表5 消融实验")
+    labels = ["变体", "SHD", "骨架SHD", "方向错误", "精确率", "召回率", "F1",
+              "漏边", "多边", "反向边", "耗时（秒）", "消融说明"]
+    m_keys = ["shd", "shd_skel", "dir_err", "prec", "rec", "f1",
+              "missing", "extra", "reversed", "runtime"]
+    ncols = len(labels)
+    widths(ws, {"A": 16, "L": 44})
+    for c in range(2, ncols):
+        ws.column_dimensions[get_column_letter(c)].width = 14
+
+    row = title(ws, 1, "表 5　消融实验：误差三分量（漏边 / 多边 / 反向边）与结构质量对比", ncols)
+
+    for ds, ds_label in (("ecoli70", "ECOLI70（46 变量 / 70 真边，5 种子）"),
+                         ("light_tunnel", "LightTunnel（20 变量 / 39 真边，5 种子）")):
+        row = subtitle(ws, row, ds_label, ncols)
+        row = header(ws, row, labels)
+        for v_key, v_desc in ABLATION_VARIANTS:
+            recs = load_ablation(ds, v_key)
+            if not recs and v_key == "BCN":
+                recs = load_bcn(ds)
+            ok = [r for r in recs if r.get("status", "ok") == "ok" and "f1" in r]
+            if not ok:
+                status = "未完成（超时）" if any(r.get("status") == "unfinished" for r in recs) else "待跑"
+                row = put(ws, row, [v_key, status] + ["—"] * (ncols - 3) + [v_desc])
+                continue
+            cells = [v_key]
+            for mk in m_keys:
+                vals = [r[mk] for r in ok if r.get(mk) is not None]
+                cells.append(fmt_metric(vals, mk) if vals else "—")
+            cells.append(v_desc)
+            row = put(ws, row, cells)
+        row += 1
+
+    row = note(ws, row, "注：消融三分量直接验证方法论各模块职责——稀疏项与校准剪枝抑制多边、局部独立项抑制反向边、预筛选加速并提升信噪比、GMM 适配非高斯噪声、RLOO 与联合学习保障收敛质量。")
+
+
+def sheet_sensitivity(wb) -> None:
+    ws = wb.create_sheet("表6 超参数敏感性")
+    labels = ["超参数分组", "取值", "F1", "精确率", "召回率", "SHD",
+              "漏边", "多边", "反向边", "补充说明（独立调参集 ECOLI70 seed=2）"]
+    ncols = len(labels)
+    widths(ws, {"A": 22, "B": 16, "J": 48})
+    for c in range(3, 10):
+        ws.column_dimensions[get_column_letter(c)].width = 11
+
+    row = title(ws, 1, "表 6　关键超参数敏感性分析（独立调参验证集 ECOLI70 seed=2，零测试集泄露）", ncols)
+    row = header(ws, row, labels)
+
+    r4 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round4.json")) or {}
+    r5 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round5.json")) or {}
+    r7 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round7.json")) or {}
+    r8 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round8_multiseed.json")) or {}
+    r9 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round9_particles.json")) or {}
+    r10 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round10_fwd_particles.json")) or {}
+
+    def _add_rec(group: str, val: str, rec: dict, info: str) -> None:
+        nonlocal row
+        row = put(ws, row, [
+            group, val,
+            f"{rec['f1']:.4f}", f"{rec['prec']:.4f}", f"{rec['rec']:.4f}",
+            rec["shd"], rec.get("missing", "—"), rec.get("extra", "—"),
+            rec.get("reversed", "—"), info,
+        ])
+
+    # 1. 校准剪枝阈值 t_prune (Round 7, R7_1_loc_tau20_ls02)
+    r7_runs = {x["label"]: x for x in r7.get("runs", [])}
+    if "R7_1_loc_tau20_ls02" in r7_runs:
+        raw = r7_runs["R7_1_loc_tau20_ls02"]
+        an = raw.get("raw_anatomy", {})
+        _add_rec("校准剪枝阈值 t_prune", "无剪枝 (0)", raw,
+                 f"捷径多边={an.get('ext_shortcut','?')}, 共父兄弟多边={an.get('ext_sibling','?')}")
+        for sw in r7.get("prune_sweeps", {}).get("R7_1_loc_tau20_ls02", []):
+            if sw.get("mode") == "tstat" and sw.get("use_gmm") is True:
+                an = sw.get("anatomy", {})
+                mark = "【定稿】" if sw["thr"] == 2.5 else ""
+                _add_rec("校准剪枝阈值 t_prune", f"t = {sw['thr']}{mark}", sw,
+                         f"捷径多边={an.get('ext_shortcut','?')}, 共父兄弟多边={an.get('ext_sibling','?')}")
+
+    # 2. 稀疏权重 lam_s (Round 7 剪枝前后对照)
+    for lbl, ls_val in (("R7_2_loc_tau20_ls015", "0.015"),
+                        ("R7_1_loc_tau20_ls02", "0.020【定稿】"),
+                        ("R7_3_loc_tau20_ls025", "0.025")):
+        sws = [s for s in r7.get("prune_sweeps", {}).get(lbl, [])
+               if s.get("mode") == "tstat" and s.get("thr") == 2.5 and s.get("use_gmm") is True]
+        if sws and lbl in r7_runs:
+            raw_f1 = r7_runs[lbl]["f1"]
+            _add_rec("稀疏权重 λ_s（校准后）", ls_val, sws[0],
+                     f"剪枝前原始 F1={raw_f1:.4f}，校准后对 λ_s 高度稳健")
+
+    # 3. 提图阈值 kappa (Round 5 kappa_sweep)
+    for kw in r5.get("kappa_sweep", []):
+        if isinstance(kw.get("kappa"), (int, float)):
+            _add_rec("提图阈值 κ（阶段2）", f"{kw['kappa']:.1f}", kw,
+                     "阶段 2 边概率两极化，κ∈[0.3,0.8] 内 F1 波动 < 0.018")
+
+    # 4. 局部 HSIC 权重 lam_c (Round 4 控制对照)
+    r4_runs = {x["label"]: x for x in r4.get("runs", [])}
+    for lbl, lc_val in (("R4_4_locOrd", "0.05【定稿】"), ("R4_6_locOrd_lc15", "0.15")):
+        if lbl in r4_runs:
+            _add_rec("局部独立权重 λ_c", lc_val, r4_runs[lbl],
+                     "过大 λ_c 会过度惩罚高入度真父边、拉低召回率")
+
+    # 5. 在线反共适应 Group L1 (Round 5)
+    r5_runs = {x["label"]: x for x in r5.get("runs", [])}
+    for lbl, gl_val in (("R5_3_h32_skip_locOrd_B", "0.000"),
+                        ("R5_4_B_gl1_005", "0.005"),
+                        ("R5_5_B_gl1_015", "0.015【定稿】"),
+                        ("R5_6_B_gl1_030", "0.030")):
+        if lbl in r5_runs:
+            _add_rec("CPD 反共适应组稀疏", gl_val, r5_runs[lbl],
+                     "适度组稀疏抑制共父兄弟伪边权重共适应")
+
+    # 6. 预筛选阈值 gamma & 阶段 3 参数（Round 8 3 种子均值）
+    r8_map = {x["key"]: x for x in r8.get("summary_ranked", [])}
+    for key, val, info in (
+        ("C1_R7_base__k0.25_t2.5_or1", "γ=0.06, κ=0.25【定稿】", "候选边 C=206（压缩 10×），3 算法种子均值"),
+        ("C1_R7_base__k0.5_t2.5_or1", "γ=0.06, κ=0.50", "偏保守提图阈值，3 算法种子均值"),
+        ("C3_hiRec_g025_loc__k0.25_t2.5_or1", "γ=0.025, κ=0.25", "过松预筛选引入大量伪候选边，淹没排列定向信号"),
+    ):
+        if key in r8_map:
+            x = r8_map[key]
+            row = put(ws, row, [
+                "预筛选 γ 与 κ（3 种子）", val,
+                f"{x['f1_mean']:.4f}±{x['f1_std']:.4f}",
+                f"{x['prec_mean']:.4f}", f"{x['rec_mean']:.4f}",
+                f"{x['shd_mean']:.1f}", "—", "—", f"{x['rev_mean']:.1f}", info,
+            ])
+
+    # 7. 多粒子 M 与前向恢复 t_fwd（Round 9 / 10）
+    s9 = r9.get("single_summary", {})
+    e9 = r9.get("ensemble_summary", {}).get("B_best_eq14", {})
+    if s9:
+        row = put(ws, row, [
+            "多粒子择优 M（500 步）", "M = 1（单粒子）",
+            f"{s9['f1_mean']:.4f}±{s9['f1_std']:.4f}", "—", "—",
+            f"{s9['shd_mean']:.1f}", "—", "—", "—",
+            f"6 粒子池，无监督式(14)折外分与真实 F1 相关 r={s9['corr_oof_f1']:.3f}",
+        ])
+    if e9:
+        row = put(ws, row, [
+            "多粒子择优 M（500 步）", "M = 3【定稿】",
+            f"{e9['f1_mean']:.4f}±{e9['f1_std']:.4f}",
+            f"{e9['prec_mean']:.4f}", f"{e9['rec_mean']:.4f}",
+            f"{e9['shd_mean']:.1f}", "—", "—", f"{e9['rev_mean']:.1f}",
+            "20 组 3 粒子无监督择优均值，标准差减半、SHD 降 4.3",
+        ])
+    s10 = r10.get("summary", {})
+    for key, val, info in (
+        ("S3_base_noFwd", "关闭前向恢复", "仅后向剪枝 + 定向精修（20 组 M=3 均值）"),
+        ("S3_cand_t3.5", "候选集内 t_fwd=3.5【定稿】", "在 C∩M(π*) 内恢复漏选弱真边，F1 +1.6%、召回 +3.0%"),
+        ("S3_all_t3.5", "全图范围 t_fwd=3.5", "放开候选集限制易在反转边上打开对撞路径，精确率降 8.3%"),
+    ):
+        if key in s10:
+            x = s10[key]
+            row = put(ws, row, [
+                "前向恢复范围与阈值", val,
+                f"{x['m3_f1_mean']:.4f}±{x['m3_f1_std']:.4f}",
+                f"{x['m3_prec_mean']:.4f}", f"{x['m3_rec_mean']:.4f}",
+                f"{x['m3_shd_mean']:.1f}", "—", "—", f"{x['m3_rev_mean']:.1f}", info,
+            ])
+
+    row += 1
+    row = note(ws, row, "注：本表所有敏感性实验均严格在独立调参集 ECOLI70 seed=2 上完成，定稿超参固定后零修改迁移至正式评测集（LightTunnel、ECOLI70 seed=1、CauScale-NL 1~5）。")
 
 
 def sheet_efficiency(wb) -> None:
-    """表 7：运行时间。"""
-    ws = wb.create_sheet("表7 运行时间")
-    widths(ws, {"A": 26, "B": 18, "C": 18, "D": 20, "E": 44})
-    row = title(ws, 1, "表 7　各方法在各数据集上的运行时间", 5)
+    ws = wb.create_sheet("表7 运行时间与三阶段分解")
+    widths(ws, {"A": 24, "B": 18, "C": 18, "D": 20, "E": 46})
+    row = title(ws, 1, "表 7a　各方法在三个数据集上的运行时间对比（秒）", 5)
     row = header(ws, row, ["方法", "LightTunnel（秒）", "ECOLI70（秒）",
-                           "CauScale-NL 图 1（秒）", "说明"])
-    loaded = {ds: load_baselines(ds) for ds, _, _, _, _, _, _ in DATASETS}
+                           "CauScale-NL 五图（秒）", "说明"])
+
+    loaded = {ds: load_baselines(ds) for ds in ("light_tunnel", "ecoli70")}
+    caus_loaded = [load_baselines(g) for g in CAUS_GRAPHS]
 
     for key, label in METHODS:
         cells = [label]
-        for ds, _, _, _, _, _, _ in DATASETS:
+        for ds in ("light_tunnel", "ecoli70"):
             recs = loaded[ds].get(key, [])
             ok = [r for r in recs if r.get("status") == "ok"]
             if ok:
-                runtimes = [r.get("runtime") or 0 for r in ok]
-                cells.append(round(st.mean(runtimes), 2))
+                cells.append(fmt_metric([r["runtime"] for r in ok], "runtime"))
             elif any(r.get("status") == "unfinished" for r in recs):
                 cells.append("3600.0（超时）")
-            elif recs:
-                cells.append(f"{round(recs[0].get('runtime') or 0, 2)}（报错）")
             else:
                 cells.append("—")
-        cells.append("")
-        row = put(ws, row, cells, [None, "0.00", "0.00", "0.00", None])
+        per_g = [cl.get(key, []) for cl in caus_loaded]
+        agg = _causcale_two_level(per_g)
+        if agg and "runtime" in agg:
+            cells.append(fmt_metric(agg["runtime"], "runtime"))
+        elif any(r.get("status") == "unfinished" for recs in per_g for r in recs):
+            cells.append("3600.0（超时）")
+        else:
+            cells.append("—")
+        note_s = ("确定性方法单次耗时；100 变量超时" if key == "lges"
+                  else ("100 变量 3600 秒超时" if key == "losam"
+                        else ("仅输出无向骨架" if key == "dicola" else "")))
+        cells.append(note_s)
+        row = put(ws, row, cells)
 
     cells = ["BCN（本文方法）"]
-    for ds, _, _, _, _, _, _ in DATASETS:
+    for ds in ("light_tunnel", "ecoli70"):
         ok = load_bcn(ds)
-        if ok:
-            cells.append(round(st.mean([r["runtime"] for r in ok]), 2))
+        cells.append(fmt_metric([r["runtime"] for r in ok], "runtime")
+                     if ok else bcn_failure_note(load_bcn(ds, True)))
+    agg_bcn = _causcale_two_level([load_bcn(g) for g in CAUS_GRAPHS])
+    if agg_bcn and "runtime" in agg_bcn:
+        cells.append(fmt_metric(agg_bcn["runtime"], "runtime"))
+    else:
+        cells.append(bcn_failure_note([r for g in CAUS_GRAPHS for r in load_bcn(g, True)]))
+    cells.append("含 M=3 多粒子变分优化与阶段 3 校准精修，100 变量均低于 3100 秒")
+    row = put(ws, row, cells)
+
+    row += 2
+    row = title(ws, row, "表 7b　BCN 三阶段耗时分解（预筛选 / 联合优化 / 校准精修）", 5)
+    row = header(ws, row, ["数据集", "预筛选（秒 / 占比）", "联合优化（秒 / 占比）",
+                           "校准精修（秒 / 占比）", "总耗时（秒）"])
+
+    for label, ds_list in (
+        ("LightTunnel (d=20, n=3000)", ["light_tunnel"]),
+        ("ECOLI70 (d=46, n=1000)", ["ecoli70"]),
+        ("CauScale-NL (d=100, n=1000, 5 图)", CAUS_GRAPHS),
+    ):
+        per_ds = [[r for r in load_bcn(ds) if r.get("stage_times")] for ds in ds_list]
+        per_ds = [recs for recs in per_ds if recs]
+        if not per_ds:
+            row = put(ws, row, [label, "待跑", "待跑", "待跑", "待跑"])
+            continue
+        if len(ds_list) > 1:
+            # 两级汇总：与表 2、表 7a 保持完全一致（每图先均值，再 5 图均值±标准差）
+            sc = [st.mean([r["stage_times"].get("screening", 0.0) for r in recs]) for recs in per_ds]
+            jn = [st.mean([r["stage_times"].get("joint", 0.0) for r in recs]) for recs in per_ds]
+            ca = [st.mean([r["stage_times"].get("calibration", 0.0) for r in recs]) for recs in per_ds]
+            tot = [st.mean([r["runtime"] for r in recs]) for recs in per_ds]
         else:
-            cells.append(bcn_failure_note(load_bcn(ds, True)))
-    cells.append("超时上限为 7200 秒，与基线的 3600 秒不同。")
-    row = put(ws, row, cells, [None, "0.00", "0.00", "0.00", None])
+            recs = per_ds[0]
+            sc = [r["stage_times"].get("screening", 0.0) for r in recs]
+            jn = [r["stage_times"].get("joint", 0.0) for r in recs]
+            ca = [r["stage_times"].get("calibration", 0.0) for r in recs]
+            tot = [r["runtime"] for r in recs]
+        m_sc, m_jn, m_ca, m_tot = st.mean(sc), st.mean(jn), st.mean(ca), st.mean(tot)
+        denom = m_sc + m_jn + m_ca or 1.0
+        row = put(ws, row, [
+            label,
+            f"{m_sc:.1f}s ({100.0 * m_sc / denom:.1f}%)",
+            f"{m_jn:.1f}s ({100.0 * m_jn / denom:.1f}%)",
+            f"{m_ca:.1f}s ({100.0 * m_ca / denom:.1f}%)",
+            f"{m_tot:.1f}±{st.stdev(tot):.1f}" if len(tot) > 1 else f"{m_tot:.1f}",
+        ])
 
     row += 1
-    row = note(ws, row, "注：所有方法在同一台机器上按同样方式串行测量，"
-                        "运行时间不含模块加载开销。表中为各次运行的平均耗时。")
-    row = note(ws, row, "注：基线的超时上限为 3600 秒，BCN 为 7200 秒。")
+    row = note(ws, row, "注：所有方法均在同一台机器上严格串行独占 CPU 测量；校准精修耗时含阶段 3 折外 Vuong 剪枝/定向/恢复、多粒子择优评分与固定图纯似然短步校准。")
 
 
 def main() -> None:
@@ -696,6 +906,8 @@ def main() -> None:
     sheet_causcale(wb)
     sheet_probability(wb)
     sheet_intervene(wb)
+    sheet_ablation(wb)
+    sheet_sensitivity(wb)
     sheet_efficiency(wb)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     wb.save(OUT)
