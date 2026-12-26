@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 78.72692037966033,
+  "residual_tc": 20.91257757191496,
+  "n_edges_est": 428,
+  "seed": 0,
+  "graph": "causcale_nl_2_bcn_graph.npy",
+  "test_rmse": 0.7293456066322964
+}

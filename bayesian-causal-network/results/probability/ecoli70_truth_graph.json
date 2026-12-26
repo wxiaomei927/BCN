@@ -4,5 +4,6 @@
   "nll": 11.794300306444661,
   "residual_tc": 2.936793422541273,
   "n_edges_est": 140,
-  "graph": "ecoli70_W_dag.npy"
+  "graph": "ecoli70_W_dag.npy",
+  "test_rmse": 0.5419653677347602
 }

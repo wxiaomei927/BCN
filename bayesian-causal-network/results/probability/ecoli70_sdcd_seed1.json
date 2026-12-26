@@ -4,5 +4,6 @@
   "nll": 15.82766748419403,
   "residual_tc": 7.399655542773162,
   "n_edges_est": 132,
-  "graph": "sdcd_seed1_graph.npy"
+  "graph": "sdcd_seed1_graph.npy",
+  "test_rmse": 0.588615802239353
 }

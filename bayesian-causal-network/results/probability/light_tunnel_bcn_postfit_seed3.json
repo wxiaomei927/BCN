@@ -5,5 +5,6 @@
   "residual_tc": 1.4013478350582698,
   "n_edges_est": 74,
   "seed": 3,
-  "graph": "light_tunnel_bcn_seed3_graph.npy"
+  "graph": "light_tunnel_bcn_seed3_graph.npy",
+  "test_rmse": 0.7318074512102324
 }

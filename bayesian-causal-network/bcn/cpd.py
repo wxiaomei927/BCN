@@ -236,6 +236,30 @@ def gaussian_heldout_nll(
         return float(nll_per_node.sum(dim=1).mean().item())
 
 
+def heldout_rmse(
+    anm: NeuralANM,
+    x_fit: np.ndarray,
+    x_test: np.ndarray,
+    dag: np.ndarray,
+    use_gmm: bool = True,
+) -> float:
+    """Held-out conditional-mean predictive RMSE across all nodes and test samples.
+
+    For GMM noise (zero-mean by Eq. 9), E[X_j | Pa(j)] = f_j(X_Pa(j)), so the
+    predictive error is directly the test residual. For single-Gaussian ablation
+    (use_gmm=False), the training residual mean shifts the conditional expectation.
+    """
+    g_t = torch.as_tensor(np.asarray(dag, dtype=np.float64), dtype=torch.float64)
+    xt_t = torch.as_tensor(np.asarray(x_test, dtype=np.float64), dtype=torch.float64)
+    with torch.no_grad():
+        r_test = anm.residuals(xt_t, g_t)
+        if not use_gmm:
+            xf_t = torch.as_tensor(np.asarray(x_fit, dtype=np.float64), dtype=torch.float64)
+            mu = anm.residuals(xf_t, g_t).mean(dim=0, keepdim=True)
+            r_test = r_test - mu
+        return float(torch.sqrt((r_test ** 2).mean()).item())
+
+
 def evaluate_probability(
     x: np.ndarray,
     graph: np.ndarray,
@@ -244,18 +268,19 @@ def evaluate_probability(
     use_gmm: bool = True,
     **kwargs,
 ) -> Dict[str, object]:
-    """Compute the likelihood and residual independence of one structure.
+    """Compute the likelihood, predictive RMSE, and residual independence of one structure.
 
-    The negative log likelihood is measured on held-out samples, and the residual
-    total correlation on the fitting samples. Non-DAG graphs with bidirectional
-    edges (e.g. CPDAGs) are converted via Dor-Tarsi consistent DAG extension;
-    pure undirected skeletons (e.g. DiCoLa) or cyclic directed graphs do not
-    define a valid DAG joint likelihood and return ``status="not_applicable"``.
+    The negative log likelihood and predictive RMSE are measured on held-out
+    samples, and the residual total correlation on the fitting samples. Non-DAG
+    graphs with bidirectional edges (e.g. CPDAGs) are converted via Dor-Tarsi
+    consistent DAG extension; pure undirected skeletons (e.g. DiCoLa) or cyclic
+    directed graphs do not define a valid DAG joint likelihood and return
+    ``status="not_applicable"``.
 
     Args:
         x: observations used for fitting.
         graph: the structure whose parameters are fitted.
-        test: held-out observations for the likelihood.
+        test: held-out observations for the likelihood and RMSE.
         anm: an already fitted model, fitted on x when omitted.
         use_gmm: when True (default), evaluate NLL using the fitted GMM head;
             when False (Gaussian ablation), evaluate exact Gaussian MLE NLL
@@ -263,7 +288,7 @@ def evaluate_probability(
 
     Returns:
         dictionary with status, graph_type, held-out negative log likelihood,
-        residual total correlation and edge count.
+        held-out predictive RMSE, residual total correlation and edge count.
     """
     n_edges = int(np.count_nonzero(to_skeleton(graph) > 0))
     dag, graph_type = cpdag_to_dag(graph)
@@ -272,6 +297,7 @@ def evaluate_probability(
             "status": "not_applicable",
             "graph_type": graph_type,
             "nll": None,
+            "test_rmse": None,
             "residual_tc": None,
             "n_edges_est": n_edges,
         }
@@ -287,11 +313,13 @@ def evaluate_probability(
     else:
         nll = gaussian_heldout_nll(anm, x, test, dag)
 
+    rmse = heldout_rmse(anm, x, test, dag, use_gmm=use_gmm)
     tc = residual_total_correlation(anm, x, dag)
     return {
         "status": "ok",
         "graph_type": graph_type,
         "nll": nll,
+        "test_rmse": rmse,
         "residual_tc": tc,
         "n_edges_est": n_edges,
     }

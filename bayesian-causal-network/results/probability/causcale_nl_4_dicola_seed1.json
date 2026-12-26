@@ -1,0 +1,10 @@
+{
+  "status": "not_applicable",
+  "graph_type": "undirected_skeleton",
+  "nll": null,
+  "residual_tc": null,
+  "n_edges_est": 408,
+  "graph": "dicola_seed1_graph.npy",
+  "fit_runtime": 0.0,
+  "test_rmse": null
+}

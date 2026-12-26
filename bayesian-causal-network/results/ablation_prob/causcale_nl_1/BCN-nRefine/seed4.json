@@ -1,0 +1,32 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 115.34394079418624,
+  "residual_tc": 20.873442776430284,
+  "n_edges_est": 1212,
+  "dataset": "causcale_nl_1",
+  "seed": 4,
+  "use_gmm": true,
+  "train_runtime": 101.405,
+  "config": {
+    "lam_g": 0.01,
+    "gamma": 0.003,
+    "n_components": 3,
+    "lam_s": 0.01,
+    "lam_c": 0.05,
+    "t_prune": 2.0,
+    "hidden": 32,
+    "w_thr": 0.07,
+    "calib_steps": 450,
+    "lr_calib": 0.012,
+    "seed": 4,
+    "torch_threads": 2,
+    "use_screening": true,
+    "use_sparse_penalty": true,
+    "use_local_hsic": true,
+    "use_gmm": true,
+    "use_refine": false,
+    "two_stage": false
+  },
+  "tag": "BCN-nRefine"
+}

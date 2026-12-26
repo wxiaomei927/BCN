@@ -5,5 +5,6 @@
   "residual_tc": 4.4246354145093125,
   "n_edges_est": 142,
   "seed": 4,
-  "graph": "ecoli70_bcn_seed4_graph.npy"
+  "graph": "ecoli70_bcn_seed4_graph.npy",
+  "test_rmse": 0.5520244918025146
 }

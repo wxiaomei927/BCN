@@ -4,5 +4,6 @@
   "nll": null,
   "residual_tc": null,
   "n_edges_est": 40,
-  "graph": "dicola_graph.npy"
+  "graph": "dicola_graph.npy",
+  "test_rmse": null
 }

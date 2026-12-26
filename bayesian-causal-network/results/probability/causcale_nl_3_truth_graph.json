@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 83.90099700036797,
+  "residual_tc": 15.042027991004709,
+  "n_edges_est": 826,
+  "graph": "causcale_nl_3_W_dag.npy",
+  "fit_runtime": 30.482,
+  "test_rmse": 0.7137978371378645
+}

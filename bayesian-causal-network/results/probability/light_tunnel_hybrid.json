@@ -4,5 +4,6 @@
   "nll": 11.928013476767607,
   "residual_tc": 1.7612394720187994,
   "n_edges_est": 66,
-  "graph": "hybrid_graph.npy"
+  "graph": "hybrid_graph.npy",
+  "test_rmse": 0.7750459957318523
 }

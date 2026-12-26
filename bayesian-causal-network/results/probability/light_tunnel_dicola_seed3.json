@@ -4,5 +4,6 @@
   "nll": null,
   "residual_tc": null,
   "n_edges_est": 38,
-  "graph": "dicola_seed3_graph.npy"
+  "graph": "dicola_seed3_graph.npy",
+  "test_rmse": null
 }

@@ -4,5 +4,6 @@
   "nll": 11.34779251795482,
   "residual_tc": 1.2890089590041571,
   "n_edges_est": 72,
-  "graph": "lges_graph.npy"
+  "graph": "lges_graph.npy",
+  "test_rmse": 0.7710495723332402
 }
