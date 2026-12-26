@@ -1,0 +1,857 @@
+{
+  "mode": "structure",
+  "datasets": {
+    "light_tunnel": {
+      "lam_g": [
+        {
+          "value": 0.002,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5606,
+          "f1_std": 0.0299,
+          "shd": 49.8,
+          "shd_std": 2.9
+        },
+        {
+          "value": 0.005,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5407,
+          "f1_std": 0.0563,
+          "shd": 50.8,
+          "shd_std": 3.3
+        },
+        {
+          "value": 0.01,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.5478,
+          "f1_std": 0.0394,
+          "shd": 47.6,
+          "shd_std": 3.0
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.6383,
+          "f1_std": 0.0195,
+          "shd": 34.8,
+          "shd_std": 2.0
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.6404,
+          "f1_std": 0.0157,
+          "shd": 34.4,
+          "shd_std": 2.1
+        }
+      ],
+      "gamma": [
+        {
+          "value": 0.001,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5479,
+          "f1_std": 0.03,
+          "shd": 49.6,
+          "shd_std": 2.2
+        },
+        {
+          "value": 0.003,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.5478,
+          "f1_std": 0.0394,
+          "shd": 47.6,
+          "shd_std": 3.0
+        },
+        {
+          "value": 0.01,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5983,
+          "f1_std": 0.0255,
+          "shd": 34.0,
+          "shd_std": 5.7
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.6315,
+          "f1_std": 0.023,
+          "shd": 27.6,
+          "shd_std": 1.3
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5411,
+          "f1_std": 0.0112,
+          "shd": 32.2,
+          "shd_std": 1.8
+        }
+      ],
+      "n_components": [
+        {
+          "value": 1,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5471,
+          "f1_std": 0.0333,
+          "shd": 47.2,
+          "shd_std": 2.2
+        },
+        {
+          "value": 2,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5595,
+          "f1_std": 0.0308,
+          "shd": 47.0,
+          "shd_std": 4.6
+        },
+        {
+          "value": 3,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.5478,
+          "f1_std": 0.0394,
+          "shd": 47.6,
+          "shd_std": 3.0
+        },
+        {
+          "value": 4,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5522,
+          "f1_std": 0.0319,
+          "shd": 46.8,
+          "shd_std": 3.6
+        },
+        {
+          "value": 5,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5581,
+          "f1_std": 0.0401,
+          "shd": 46.4,
+          "shd_std": 4.3
+        }
+      ],
+      "lam_s": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5479,
+          "f1_std": 0.0277,
+          "shd": 49.8,
+          "shd_std": 2.7
+        },
+        {
+          "value": 0.003,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5423,
+          "f1_std": 0.0302,
+          "shd": 47.8,
+          "shd_std": 2.7
+        },
+        {
+          "value": 0.01,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.5478,
+          "f1_std": 0.0394,
+          "shd": 47.6,
+          "shd_std": 3.0
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5554,
+          "f1_std": 0.0506,
+          "shd": 46.2,
+          "shd_std": 3.1
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5338,
+          "f1_std": 0.0522,
+          "shd": 43.8,
+          "shd_std": 2.3
+        }
+      ],
+      "lam_c": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5462,
+          "f1_std": 0.0398,
+          "shd": 48.2,
+          "shd_std": 2.6
+        },
+        {
+          "value": 0.02,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5498,
+          "f1_std": 0.0503,
+          "shd": 47.4,
+          "shd_std": 4.0
+        },
+        {
+          "value": 0.05,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.5478,
+          "f1_std": 0.0394,
+          "shd": 47.6,
+          "shd_std": 3.0
+        },
+        {
+          "value": 0.1,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.545,
+          "f1_std": 0.033,
+          "shd": 48.4,
+          "shd_std": 3.0
+        },
+        {
+          "value": 0.2,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.562,
+          "f1_std": 0.0336,
+          "shd": 47.2,
+          "shd_std": 4.3
+        }
+      ],
+      "t_prune": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5605,
+          "f1_std": 0.0326,
+          "shd": 52.2,
+          "shd_std": 2.8
+        },
+        {
+          "value": 1.5,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5645,
+          "f1_std": 0.034,
+          "shd": 45.8,
+          "shd_std": 4.0
+        },
+        {
+          "value": 2.0,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.5478,
+          "f1_std": 0.0394,
+          "shd": 47.6,
+          "shd_std": 3.0
+        },
+        {
+          "value": 2.5,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5466,
+          "f1_std": 0.0286,
+          "shd": 45.0,
+          "shd_std": 4.8
+        },
+        {
+          "value": 3.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.5312,
+          "f1_std": 0.044,
+          "shd": 46.4,
+          "shd_std": 3.6
+        }
+      ]
+    },
+    "ecoli70": {
+      "lam_g": [
+        {
+          "value": 0.002,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8242,
+          "f1_std": 0.018,
+          "shd": 56.0,
+          "shd_std": 3.7
+        },
+        {
+          "value": 0.005,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8234,
+          "f1_std": 0.0272,
+          "shd": 54.6,
+          "shd_std": 5.0
+        },
+        {
+          "value": 0.01,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.8325,
+          "f1_std": 0.0132,
+          "shd": 50.4,
+          "shd_std": 2.6
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8388,
+          "f1_std": 0.0097,
+          "shd": 50.2,
+          "shd_std": 3.3
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8132,
+          "f1_std": 0.0238,
+          "shd": 53.4,
+          "shd_std": 3.8
+        }
+      ],
+      "gamma": [
+        {
+          "value": 0.001,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8603,
+          "f1_std": 0.0426,
+          "shd": 47.6,
+          "shd_std": 7.3
+        },
+        {
+          "value": 0.003,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.8325,
+          "f1_std": 0.0132,
+          "shd": 50.4,
+          "shd_std": 2.6
+        },
+        {
+          "value": 0.01,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.826,
+          "f1_std": 0.012,
+          "shd": 49.0,
+          "shd_std": 3.2
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.7737,
+          "f1_std": 0.0103,
+          "shd": 55.8,
+          "shd_std": 1.9
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.6763,
+          "f1_std": 0.0184,
+          "shd": 59.4,
+          "shd_std": 2.1
+        }
+      ],
+      "n_components": [
+        {
+          "value": 1,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.7862,
+          "f1_std": 0.0224,
+          "shd": 57.8,
+          "shd_std": 3.7
+        },
+        {
+          "value": 2,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8171,
+          "f1_std": 0.0261,
+          "shd": 53.6,
+          "shd_std": 3.8
+        },
+        {
+          "value": 3,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.8325,
+          "f1_std": 0.0132,
+          "shd": 50.4,
+          "shd_std": 2.6
+        },
+        {
+          "value": 4,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.836,
+          "f1_std": 0.0141,
+          "shd": 49.8,
+          "shd_std": 4.1
+        },
+        {
+          "value": 5,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8505,
+          "f1_std": 0.0312,
+          "shd": 46.8,
+          "shd_std": 4.9
+        }
+      ],
+      "lam_s": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8103,
+          "f1_std": 0.0382,
+          "shd": 55.6,
+          "shd_std": 7.3
+        },
+        {
+          "value": 0.003,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8354,
+          "f1_std": 0.0444,
+          "shd": 52.2,
+          "shd_std": 6.6
+        },
+        {
+          "value": 0.01,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.8325,
+          "f1_std": 0.0132,
+          "shd": 50.4,
+          "shd_std": 2.6
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8433,
+          "f1_std": 0.0171,
+          "shd": 48.2,
+          "shd_std": 3.3
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8357,
+          "f1_std": 0.0188,
+          "shd": 48.4,
+          "shd_std": 1.7
+        }
+      ],
+      "lam_c": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8306,
+          "f1_std": 0.0249,
+          "shd": 51.0,
+          "shd_std": 4.6
+        },
+        {
+          "value": 0.02,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8375,
+          "f1_std": 0.0149,
+          "shd": 50.2,
+          "shd_std": 3.7
+        },
+        {
+          "value": 0.05,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.8325,
+          "f1_std": 0.0132,
+          "shd": 50.4,
+          "shd_std": 2.6
+        },
+        {
+          "value": 0.1,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8308,
+          "f1_std": 0.0138,
+          "shd": 49.8,
+          "shd_std": 1.5
+        },
+        {
+          "value": 0.2,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8353,
+          "f1_std": 0.0251,
+          "shd": 52.2,
+          "shd_std": 5.8
+        }
+      ],
+      "t_prune": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.6876,
+          "f1_std": 0.0162,
+          "shd": 88.4,
+          "shd_std": 5.3
+        },
+        {
+          "value": 1.5,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8277,
+          "f1_std": 0.0052,
+          "shd": 52.2,
+          "shd_std": 2.6
+        },
+        {
+          "value": 2.0,
+          "is_default": true,
+          "n_graphs": 1,
+          "f1": 0.8325,
+          "f1_std": 0.0132,
+          "shd": 50.4,
+          "shd_std": 2.6
+        },
+        {
+          "value": 2.5,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8387,
+          "f1_std": 0.0264,
+          "shd": 48.6,
+          "shd_std": 4.4
+        },
+        {
+          "value": 3.0,
+          "is_default": false,
+          "n_graphs": 1,
+          "f1": 0.8344,
+          "f1_std": 0.0288,
+          "shd": 48.0,
+          "shd_std": 4.5
+        }
+      ]
+    },
+    "causcale_nl": {
+      "lam_g": [
+        {
+          "value": 0.002,
+          "is_default": false,
+          "n_graphs": 4,
+          "f1": 0.6172,
+          "f1_std": 0.0206,
+          "shd": 280.1,
+          "shd_std": 30.1
+        },
+        {
+          "value": 0.005,
+          "is_default": false,
+          "n_graphs": 4,
+          "f1": 0.6411,
+          "f1_std": 0.0191,
+          "shd": 253.2,
+          "shd_std": 22.0
+        },
+        {
+          "value": 0.01,
+          "is_default": true,
+          "n_graphs": 5,
+          "f1": 0.6405,
+          "f1_std": 0.0217,
+          "shd": 251.8,
+          "shd_std": 19.7
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 4,
+          "f1": 0.668,
+          "f1_std": 0.0211,
+          "shd": 233.4,
+          "shd_std": 24.0
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 4,
+          "f1": 0.6752,
+          "f1_std": 0.0197,
+          "shd": 225.3,
+          "shd_std": 20.7
+        }
+      ],
+      "gamma": [
+        {
+          "value": 0.001,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6261,
+          "f1_std": 0.0207,
+          "shd": 262.4,
+          "shd_std": 27.3
+        },
+        {
+          "value": 0.003,
+          "is_default": true,
+          "n_graphs": 5,
+          "f1": 0.6405,
+          "f1_std": 0.0217,
+          "shd": 251.8,
+          "shd_std": 19.7
+        },
+        {
+          "value": 0.01,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6376,
+          "f1_std": 0.0219,
+          "shd": 249.6,
+          "shd_std": 18.7
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.5985,
+          "f1_std": 0.0308,
+          "shd": 263.8,
+          "shd_std": 18.8
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.5409,
+          "f1_std": 0.021,
+          "shd": 287.8,
+          "shd_std": 15.8
+        }
+      ],
+      "n_components": [
+        {
+          "value": 1,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6192,
+          "f1_std": 0.0141,
+          "shd": 274.2,
+          "shd_std": 13.6
+        },
+        {
+          "value": 2,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6418,
+          "f1_std": 0.0206,
+          "shd": 254.7,
+          "shd_std": 19.7
+        },
+        {
+          "value": 3,
+          "is_default": true,
+          "n_graphs": 5,
+          "f1": 0.6405,
+          "f1_std": 0.0217,
+          "shd": 251.8,
+          "shd_std": 19.7
+        },
+        {
+          "value": 4,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6384,
+          "f1_std": 0.0206,
+          "shd": 253.6,
+          "shd_std": 22.8
+        },
+        {
+          "value": 5,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6432,
+          "f1_std": 0.0165,
+          "shd": 249.5,
+          "shd_std": 17.2
+        }
+      ],
+      "lam_s": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6242,
+          "f1_std": 0.0202,
+          "shd": 272.0,
+          "shd_std": 15.3
+        },
+        {
+          "value": 0.003,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6407,
+          "f1_std": 0.0116,
+          "shd": 253.1,
+          "shd_std": 3.3
+        },
+        {
+          "value": 0.01,
+          "is_default": true,
+          "n_graphs": 5,
+          "f1": 0.6405,
+          "f1_std": 0.0217,
+          "shd": 251.8,
+          "shd_std": 19.7
+        },
+        {
+          "value": 0.03,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6631,
+          "f1_std": 0.0127,
+          "shd": 227.7,
+          "shd_std": 2.6
+        },
+        {
+          "value": 0.05,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6634,
+          "f1_std": 0.0169,
+          "shd": 228.8,
+          "shd_std": 11.7
+        }
+      ],
+      "lam_c": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6555,
+          "f1_std": 0.0097,
+          "shd": 239.7,
+          "shd_std": 0.7
+        },
+        {
+          "value": 0.02,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6526,
+          "f1_std": 0.0118,
+          "shd": 239.1,
+          "shd_std": 3.4
+        },
+        {
+          "value": 0.05,
+          "is_default": true,
+          "n_graphs": 5,
+          "f1": 0.6405,
+          "f1_std": 0.0217,
+          "shd": 251.8,
+          "shd_std": 19.7
+        },
+        {
+          "value": 0.1,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6548,
+          "f1_std": 0.0148,
+          "shd": 238.3,
+          "shd_std": 3.7
+        },
+        {
+          "value": 0.2,
+          "is_default": false,
+          "n_graphs": 3,
+          "f1": 0.6552,
+          "f1_std": 0.0128,
+          "shd": 238.1,
+          "shd_std": 2.2
+        }
+      ],
+      "t_prune": [
+        {
+          "value": 0.0,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.5857,
+          "f1_std": 0.0237,
+          "shd": 459.4,
+          "shd_std": 55.9
+        },
+        {
+          "value": 1.5,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6509,
+          "f1_std": 0.0221,
+          "shd": 250.7,
+          "shd_std": 24.2
+        },
+        {
+          "value": 2.0,
+          "is_default": true,
+          "n_graphs": 5,
+          "f1": 0.6405,
+          "f1_std": 0.0217,
+          "shd": 251.8,
+          "shd_std": 19.7
+        },
+        {
+          "value": 2.5,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6269,
+          "f1_std": 0.0198,
+          "shd": 256.0,
+          "shd_std": 17.9
+        },
+        {
+          "value": 3.0,
+          "is_default": false,
+          "n_graphs": 5,
+          "f1": 0.6124,
+          "f1_std": 0.0204,
+          "shd": 260.1,
+          "shd_std": 16.8
+        }
+      ]
+    }
+  }
+}
