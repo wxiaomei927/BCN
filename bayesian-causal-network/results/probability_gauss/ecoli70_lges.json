@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 14.656264141791603,
+  "test_rmse": 0.5444682909870677,
+  "residual_tc": 3.2256533985283196,
+  "n_edges_est": 248,
+  "graph": "ecoli70_lges_80_graph.npy",
+  "train_split_only": true,
+  "runtime": 463.22
+}

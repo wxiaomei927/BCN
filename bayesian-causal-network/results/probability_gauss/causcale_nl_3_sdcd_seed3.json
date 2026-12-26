@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 123.39475930994108,
+  "test_rmse": 0.7551068040115617,
+  "residual_tc": 17.097165836333055,
+  "n_edges_est": 944,
+  "graph": "sdcd_seed3_graph.npy",
+  "runtime": 61.18
+}

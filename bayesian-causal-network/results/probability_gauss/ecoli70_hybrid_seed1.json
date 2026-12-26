@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 17.4100439219617,
+  "test_rmse": 0.5592290045033929,
+  "residual_tc": 4.3185464276671715,
+  "n_edges_est": 348,
+  "graph": "hybrid_seed1_graph.npy",
+  "runtime": 22.37
+}

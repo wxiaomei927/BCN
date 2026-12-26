@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 12.867357166007586,
+  "test_rmse": 0.7504535552592216,
+  "residual_tc": 1.2144639140830629,
+  "n_edges_est": 98,
+  "graph": "losam_seed3_graph.npy",
+  "runtime": 49.16
+}
