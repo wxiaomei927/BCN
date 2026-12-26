@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bcn.cpd import evaluate_probability
 from bcn.intervene import evaluate_intervention
 from bcn.train import BCNConfig, train
-from datasets import load_ecoli70, load_light_tunnel
+from datasets import load_causcale_nl, load_ecoli70, load_light_tunnel
 from experiments._worker_bcn import load_overrides
 
 OUT_DIR = os.path.join(ROOT, "results", "probability")
@@ -73,6 +73,10 @@ def load_data(dataset: str):
     if dataset == "ecoli70":
         x, w_dag, w_mec, true_model = load_ecoli70(seed=1)
         return x, w_dag, w_mec, true_model
+    if dataset.startswith("causcale_nl_"):
+        k = int(dataset.rsplit("_", 1)[-1])
+        x, w_dag, w_mec = load_causcale_nl(k)
+        return x, w_dag, w_mec, None
     raise ValueError(f"unsupported dataset for run_probability_bcn: {dataset}")
 
 

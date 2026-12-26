@@ -215,11 +215,33 @@ def residual_total_correlation(
     return float(total)
 
 
+def gaussian_heldout_nll(
+    anm: NeuralANM,
+    x_fit: np.ndarray,
+    x_test: np.ndarray,
+    dag: np.ndarray,
+) -> float:
+    """Exact closed-form per-node Gaussian MLE held-out NLL (used when use_gmm=False)."""
+    g_t = torch.as_tensor(np.asarray(dag, dtype=np.float64), dtype=torch.float64)
+    xf_t = torch.as_tensor(np.asarray(x_fit, dtype=np.float64), dtype=torch.float64)
+    xt_t = torch.as_tensor(np.asarray(x_test, dtype=np.float64), dtype=torch.float64)
+    with torch.no_grad():
+        r_fit = anm.residuals(xf_t, g_t)
+        r_test = anm.residuals(xt_t, g_t)
+        mu = r_fit.mean(dim=0, keepdim=True)
+        var = ((r_fit - mu) ** 2).mean(dim=0, keepdim=True).clamp_min(1e-6)
+        nll_per_node = 0.5 * (
+            np.log(2.0 * np.pi) + torch.log(var) + ((r_test - mu) ** 2) / var
+        )
+        return float(nll_per_node.sum(dim=1).mean().item())
+
+
 def evaluate_probability(
     x: np.ndarray,
     graph: np.ndarray,
     test: np.ndarray,
     anm: Optional[NeuralANM] = None,
+    use_gmm: bool = True,
     **kwargs,
 ) -> Dict[str, object]:
     """Compute the likelihood and residual independence of one structure.
@@ -235,6 +257,9 @@ def evaluate_probability(
         graph: the structure whose parameters are fitted.
         test: held-out observations for the likelihood.
         anm: an already fitted model, fitted on x when omitted.
+        use_gmm: when True (default), evaluate NLL using the fitted GMM head;
+            when False (Gaussian ablation), evaluate exact Gaussian MLE NLL
+            fitted on ``x`` residuals.
 
     Returns:
         dictionary with status, graph_type, held-out negative log likelihood,
@@ -254,10 +279,13 @@ def evaluate_probability(
     if anm is None:
         anm = fit_cpd(x, dag, **kwargs)
 
-    x_t = torch.as_tensor(np.asarray(test, dtype=np.float64), dtype=torch.float64)
-    g_t = torch.as_tensor(np.asarray(dag, dtype=np.float64), dtype=torch.float64)
-    with torch.no_grad():
-        nll = anm.total_nll(x_t, g_t).item()
+    if use_gmm:
+        x_t = torch.as_tensor(np.asarray(test, dtype=np.float64), dtype=torch.float64)
+        g_t = torch.as_tensor(np.asarray(dag, dtype=np.float64), dtype=torch.float64)
+        with torch.no_grad():
+            nll = anm.total_nll(x_t, g_t).item()
+    else:
+        nll = gaussian_heldout_nll(anm, x, test, dag)
 
     tc = residual_total_correlation(anm, x, dag)
     return {

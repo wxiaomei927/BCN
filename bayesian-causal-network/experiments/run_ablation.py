@@ -40,13 +40,12 @@ RESULTS = os.path.join(ROOT, "results")
 PYTHON = env_python("lges")
 WORKER = os.path.join(HERE, "_worker_bcn.py")
 
-# Clean 5-group single-module ablation (full model + 4 single-component removals).
+# Clean 4-group 2x2 factorial ablation (1 parameter module: GMM, 1 structure module: Refine).
 VARIANTS = {
     "BCN": [],
-    "BCN-np": ["use_screening=0"],
     "BCN-Gauss": ["use_gmm=0"],
     "BCN-nRefine": ["use_refine=0"],
-    "BCN-2st": ["two_stage=1"],
+    "BCN-nGR": ["use_gmm=0", "use_refine=0"],
 }
 
 FIELDS = [
