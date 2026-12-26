@@ -1,303 +1,425 @@
-r"""Stage-3 calibration-consistent backward pruning and acyclic orientation refinement for BCN.
+r"""Stage-3 calibration-consistent DAG refinement for BCN v2: Eq.(18)-(20).
 
-After Eq.(20) extracts an initial acyclic graph G_0 from the converged structure
-parameters (rho*, beta*), stochastic graph sampling q_psi(G|C) may leave:
-  1. conditionally redundant topological shortcuts (A -> B -> C with A -> C) or
-     confounded sibling edges (Z -> X_1, Z -> X_2 with X_1 -> X_2) whose
-     marginal likelihood gain vanishes once parent sets are deterministically
-     fixed;
-  2. occasional locally reversed edges (u -> v instead of v -> u) trapped in a
-     local optimum of the Plackett-Luce trajectory.
+Uses batched float32 K-fold direct Eq.(10) GMM-NLL cross-validation (shared
+fold initialisation across parent subsets to eliminate random-init jitter) and
+smooth Empirical-Bayes regularised 1D EM-GMM scoring for:
+  1. Backward Vuong likelihood-ratio pruning (t < t_prune) eliminating
+     conditionally redundant topological shortcuts and confounded siblings.
+  2. Acyclicity-preserving two-endpoint Eq.(14) orientation refinement using
+     out-of-fold NLL + unbiased local HSIC_u.
 
-This module refines G_0 strictly within BCN's Eq.(8)-(14) model:
-  - Backward parent elimination via K-fold out-of-fold Eq.(10) log-likelihood
-    and the paired Vuong t-statistic:
-        d_s = log p(x_{j,s} | x_{Pa(j), s}) - log p(x_{j,s} | x_{Pa(j)\{i}, s}),
-        t_{i->j} = sqrt(n) * mean(d) / std(d).
-  - Optional acyclic edge-orientation refinement via Eq.(14)'s two-endpoint
-    out-of-fold objective (OOF-NLL + (lam_c / hsic_ref) * OOF-HSIC_u), flipping
-    u -> v to v -> u only when acyclicity is strictly preserved and the Eq.(14)
-    objective decreases by at least `margin`.
-
-Both operations preserve Theorem 1's strict acyclicity guarantee.
+Both operations strictly preserve acyclicity (Theorem 1).
 """
 
 from __future__ import annotations
 
+import math
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-
-def _unbiased_hsic_1d_vec(resid: np.ndarray, parents_x: np.ndarray) -> float:
-    """Song et al. (2012) unbiased HSIC with O(m) variance-scaled bandwidths."""
-    m = resid.shape[0]
-    if m < 4 or parents_x.shape[1] == 0:
-        return 0.0
-    r = torch.as_tensor(resid, dtype=torch.float64)
-    p = torch.as_tensor(parents_x, dtype=torch.float64)
-    sq_r = (r.unsqueeze(1) - r.unsqueeze(0)) ** 2
-    bw_r = (2.0 * r.var(unbiased=False)).clamp_min(1e-6)
-    sq_p = torch.cdist(p, p) ** 2
-    bw_p = (2.0 * p.var(dim=0, unbiased=False).sum()).clamp_min(1e-6)
-    eye = torch.eye(m, dtype=torch.float64)
-    kt = torch.exp(-sq_r / (2.0 * bw_r)) - eye
-    lt = torch.exp(-sq_p / (2.0 * bw_p)) - eye
-    kl = (kt * lt).sum()
-    u = kt.sum(dim=1)
-    s = lt.sum(dim=1)
-    val = (kl + (u.sum() * s.sum()) / float((m - 1) * (m - 2))
-           - 2.0 * (u * s).sum() / float(m - 2)) / float(m * (m - 3))
-    return float(val.item())
+from .hsic import unbiased_hsic_1d_vec
+from .structure import has_directed_path
 
 
-def _has_directed_path(g: np.ndarray, src: int, dst: int) -> bool:
-    """Return True iff there is a directed path src -> ... -> dst in adjacency g."""
-    seen = {src}
-    stack = [src]
-    while stack:
-        cur = stack.pop()
-        for nxt in np.nonzero(g[cur] > 0)[0]:
-            nxt_i = int(nxt)
-            if nxt_i == dst:
-                return True
-            if nxt_i not in seen:
-                seen.add(nxt_i)
-                stack.append(nxt_i)
-    return False
+def fit_1d_gmm_eb_em(
+    r_tr: np.ndarray,
+    r_va: np.ndarray,
+    k_comp: int = 3,
+    sigma_min: float = 0.05,
+    n_iter: int = 12,
+) -> np.ndarray:
+    """Smooth Empirical-Bayes regularised 1D EM-GMM returning OOF log-densities.
+
+    Fixed K components with conjugate Dirichlet weight shrinkage and inverse-
+    gamma variance shrinkage toward the empirical residual variance avoids the
+    discontinuous K=1/K=3 switching noise of hard BIC selection while remaining
+    well-behaved on both near-Gaussian and skewed/multimodal residuals.
+    """
+    n_tr = r_tr.shape[0]
+    mu1 = float(r_tr.mean())
+    var1 = max(float(np.mean((r_tr - mu1) ** 2)), sigma_min ** 2)
+
+    if k_comp <= 1 or n_tr < 25:
+        return -0.5 * (math.log(2.0 * math.pi * var1) + ((r_va - mu1) ** 2) / var1)
+
+    K = k_comp
+    qs = np.linspace(0.18, 0.82, K)
+    mus = np.quantile(r_tr, qs).astype(np.float64)
+    if np.std(mus) < 1e-4:
+        return -0.5 * (math.log(2.0 * math.pi * var1) + ((r_va - mu1) ** 2) / var1)
+
+    sig2 = np.full(K, max(var1 * 0.6, sigma_min ** 2), dtype=np.float64)
+    ws = np.full(K, 1.0 / K, dtype=np.float64)
+
+    prior_cnt = max(6.0, 0.02 * n_tr)
+    prior_var = max(var1 * 0.5, sigma_min ** 2)
+    alpha_dir = 2.0
+
+    for _ in range(n_iter):
+        diff = r_tr[:, None] - mus[None, :]
+        log_p = np.log(ws[None, :] + 1e-12) - 0.5 * (
+            np.log(2.0 * math.pi * sig2[None, :]) + (diff ** 2) / sig2[None, :]
+        )
+        lse = np.max(log_p, axis=1, keepdims=True)
+        log_sum = lse + np.log(np.sum(np.exp(log_p - lse), axis=1, keepdims=True))
+        resp = np.exp(log_p - log_sum)
+        nk = resp.sum(axis=0) + 1e-8
+        ws = (nk + alpha_dir) / (n_tr + K * alpha_dir)
+        mus = ((resp * r_tr[:, None]).sum(axis=0) + 1.0 * mu1) / (nk + 1.0)
+        var_k = (resp * ((r_tr[:, None] - mus[None, :]) ** 2)).sum(axis=0)
+        sig2 = np.maximum(
+            (var_k + prior_cnt * prior_var) / (nk + prior_cnt), sigma_min ** 2
+        )
+
+    diff_va = r_va[:, None] - mus[None, :]
+    log_p_va = np.log(ws[None, :] + 1e-12) - 0.5 * (
+        np.log(2.0 * math.pi * sig2[None, :]) + (diff_va ** 2) / sig2[None, :]
+    )
+    lse_va = np.max(log_p_va, axis=1)
+    return lse_va + np.log(np.sum(np.exp(log_p_va - lse_va[:, None]), axis=1))
 
 
-def _cv_node_oof_eval(
+def _make_folds(
+    n: int, k_folds: int, seed: int
+) -> List[Tuple[torch.Tensor, torch.Tensor]]:
+    rng = np.random.default_rng(seed + 999)
+    bins = np.array_split(rng.permutation(n), k_folds)
+    return [
+        (
+            torch.as_tensor(
+                np.concatenate([bins[k] for k in range(k_folds) if k != fi]),
+                dtype=torch.long,
+            ),
+            torch.as_tensor(bins[fi], dtype=torch.long),
+        )
+        for fi in range(k_folds)
+    ]
+
+
+def batched_cv_gmm_eval(
     x_t: torch.Tensor,
     target: int,
-    parents: List[int],
+    full_parents: List[int],
+    subset_masks: List[List[int]],
     folds: List[Tuple[torch.Tensor, torch.Tensor]],
     hidden: int = 16,
-    n_components: int = 3,
-    steps: int = 120,
-    lr: float = 0.02,
-    weight_decay: float = 1e-3,
+    steps: int = 150,
+    lr: float = 0.025,
+    weight_decay: float = 5e-4,
+    k_comp: int = 3,
     use_gmm: bool = True,
     seed: int = 0,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Out-of-fold per-sample Eq.(10) log-likelihood and Eq.(8) residuals."""
+) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """Batched B = S * K_folds float32 direct Eq.(10) GMM-NLL CV + EB 1D EM-GMM."""
     n = x_t.shape[0]
     k_folds = len(folds)
-    p = len(parents)
+    p = len(full_parents)
+    s_cnt = len(subset_masks)
     y = x_t[:, target]
 
-    oof_ll = np.zeros(n, dtype=np.float64)
-    oof_res = np.zeros(n, dtype=np.float64)
     if p == 0:
+        y_np = y.numpy().astype(np.float64)
+        oof_ll = np.zeros(n, dtype=np.float64)
+        oof_res = np.zeros(n, dtype=np.float64)
         for tr_idx, va_idx in folds:
-            y_tr = y[tr_idx]
-            y_va = y[va_idx]
-            mu0 = y_tr.mean()
-            r_tr = y_tr - mu0
-            r_va = y_va - mu0
-            oof_res[va_idx.numpy()] = r_va.numpy()
-            if not use_gmm:
-                var = r_tr.var(unbiased=False).clamp_min(1e-6)
-                ll = -0.5 * (torch.log(2.0 * np.pi * var) + (r_va ** 2) / var)
-                oof_ll[va_idx.numpy()] = ll.numpy()
-            else:
-                gen = torch.Generator().manual_seed(seed + target)
-                rw = torch.zeros(n_components, dtype=torch.float64, requires_grad=True)
-                rs = torch.zeros(n_components, dtype=torch.float64, requires_grad=True)
-                rm = torch.empty(n_components, dtype=torch.float64)
-                with torch.no_grad():
-                    rm.uniform_(-0.2, 0.2, generator=gen)
-                rm.requires_grad_(True)
-                opt = torch.optim.Adam([rw, rs, rm], lr=0.05)
-                for _ in range(80):
-                    opt.zero_grad(set_to_none=True)
-                    w = torch.softmax(rw, dim=-1)
-                    sig = 1e-3 + F.softplus(rs)
-                    mu = rm - (w * rm).sum()
-                    diff = r_tr.unsqueeze(-1) - mu.unsqueeze(0)
-                    lp = (-0.5 * (diff ** 2) / (sig ** 2)
-                          - torch.log(sig)
-                          - 0.5 * np.log(2.0 * np.pi))
-                    nll = -torch.logsumexp(torch.log(w).unsqueeze(0) + lp, dim=-1).mean()
-                    nll.backward()
-                    opt.step()
-                with torch.no_grad():
-                    w = torch.softmax(rw, dim=-1)
-                    sig = 1e-3 + F.softplus(rs)
-                    mu = rm - (w * rm).sum()
-                    diff = r_va.unsqueeze(-1) - mu.unsqueeze(0)
-                    lp = (-0.5 * (diff ** 2) / (sig ** 2)
-                          - torch.log(sig)
-                          - 0.5 * np.log(2.0 * np.pi))
-                    ll = torch.logsumexp(torch.log(w).unsqueeze(0) + lp, dim=-1)
-                    oof_ll[va_idx.numpy()] = ll.numpy()
-        return oof_ll, oof_res
+            tr_i, va_i = tr_idx.numpy(), va_idx.numpy()
+            mu0 = float(y_np[tr_i].mean())
+            r_tr, r_va = y_np[tr_i] - mu0, y_np[va_i] - mu0
+            oof_res[va_i] = r_va
+            oof_ll[va_i] = fit_1d_gmm_eb_em(
+                r_tr, r_va, k_comp=k_comp if use_gmm else 1
+            )
+        return [(oof_ll, oof_res) for _ in range(s_cnt)]
 
     m_tr = min(len(tr) for tr, _ in folds)
-    x_pa = x_t[:, parents]
+    x_pa = x_t[:, full_parents]
     x_tr_k = torch.stack([x_pa[tr[:m_tr]] for tr, _ in folds], dim=0)
     y_tr_k = torch.stack([y[tr[:m_tr]] for tr, _ in folds], dim=0)
 
-    gen = torch.Generator().manual_seed(seed + target * 37 + p)
-    b1_lim = 1.0 / np.sqrt(max(p, 1))
-    b2_lim = 1.0 / np.sqrt(hidden)
-    w1 = torch.empty((k_folds, p, hidden), dtype=torch.float64)
-    b1 = torch.empty((k_folds, 1, hidden), dtype=torch.float64)
-    w2 = torch.empty((k_folds, hidden, 1), dtype=torch.float64)
-    b2 = torch.empty((k_folds, 1), dtype=torch.float64)
-    w_lin = torch.empty((k_folds, p, 1), dtype=torch.float64)
-    with torch.no_grad():
-        w1.uniform_(-b1_lim, b1_lim, generator=gen)
-        b1.uniform_(-b1_lim, b1_lim, generator=gen)
-        w2.uniform_(-b2_lim, b2_lim, generator=gen)
-        b2.uniform_(-b2_lim, b2_lim, generator=gen)
-        w_lin.uniform_(-b1_lim, b1_lim, generator=gen)
-    for param in (w1, b1, w2, b2, w_lin):
-        param.requires_grad_(True)
+    b_sz = s_cnt * k_folds
+    mask_t = torch.tensor(subset_masks, dtype=torch.float32)
+    x_tr_b = (x_tr_k.unsqueeze(0) * mask_t.view(s_cnt, 1, 1, p)).reshape(b_sz, m_tr, p)
+    y_tr_b = y_tr_k.unsqueeze(0).expand(s_cnt, k_folds, m_tr).reshape(b_sz, m_tr)
+    mask_b = mask_t.unsqueeze(1).expand(s_cnt, k_folds, p).reshape(b_sz, p)
+
+    # Identical initial weights across all S subsets per fold -> zero init noise!
+    gen = torch.Generator().manual_seed(seed + target * 97)
+    b1_lim = 1.0 / math.sqrt(max(p, 1))
+    b2_lim = 1.0 / math.sqrt(hidden)
+    w1_0 = torch.empty((1, k_folds, p, hidden), dtype=torch.float32).uniform_(
+        -b1_lim, b1_lim, generator=gen
+    )
+    w2_0 = torch.empty((1, k_folds, hidden, 1), dtype=torch.float32).uniform_(
+        -b2_lim, b2_lim, generator=gen
+    )
+    wl_0 = torch.empty((1, k_folds, p, 1), dtype=torch.float32).uniform_(
+        -b1_lim, b1_lim, generator=gen
+    )
+
+    b1_0 = torch.empty((1, k_folds, 1, hidden), dtype=torch.float32).uniform_(
+        -b1_lim, b1_lim, generator=gen
+    )
+    w1 = w1_0.expand(s_cnt, k_folds, p, hidden).reshape(b_sz, p, hidden).clone().requires_grad_(True)
+    b1 = b1_0.expand(s_cnt, k_folds, 1, hidden).reshape(b_sz, 1, hidden).clone().requires_grad_(True)
+    w2 = w2_0.expand(s_cnt, k_folds, hidden, 1).reshape(b_sz, hidden, 1).clone().requires_grad_(True)
+    b2 = torch.zeros((b_sz, 1), dtype=torch.float32, requires_grad=True)
+    w_lin = wl_0.expand(s_cnt, k_folds, p, 1).reshape(b_sz, p, 1).clone().requires_grad_(True)
 
     if use_gmm:
-        rw = torch.zeros((k_folds, n_components), dtype=torch.float64, requires_grad=True)
-        rs = torch.zeros((k_folds, n_components), dtype=torch.float64, requires_grad=True)
-        rm = torch.empty((k_folds, n_components), dtype=torch.float64)
-        with torch.no_grad():
-            rm.uniform_(-0.1, 0.1, generator=gen)
-        rm.requires_grad_(True)
-        opt = torch.optim.Adam([
-            {"params": [w1, b1, w2, b2, w_lin], "weight_decay": weight_decay},
-            {"params": [rw, rs, rm], "weight_decay": 0.0},
-        ], lr=lr)
+        rm_0 = torch.empty((1, k_folds, k_comp), dtype=torch.float32).uniform_(
+            -0.1, 0.1, generator=gen
+        )
+        rw = torch.zeros((b_sz, k_comp), dtype=torch.float32, requires_grad=True)
+        rs = torch.zeros((b_sz, k_comp), dtype=torch.float32, requires_grad=True)
+        rm = rm_0.expand(s_cnt, k_folds, k_comp).reshape(b_sz, k_comp).clone().requires_grad_(True)
+        opt = torch.optim.Adam(
+            [
+                {"params": [w1, b1, w2, b2, w_lin], "weight_decay": weight_decay},
+                {"params": [rw, rs, rm], "weight_decay": 0.0},
+            ],
+            lr=lr,
+        )
     else:
-        opt = torch.optim.Adam([w1, b1, w2, b2, w_lin], lr=lr, weight_decay=weight_decay)
+        opt = torch.optim.Adam(
+            [w1, b1, w2, b2, w_lin], lr=lr, weight_decay=weight_decay
+        )
 
+    mask_w1 = mask_b.unsqueeze(-1)
     for _ in range(steps):
         opt.zero_grad(set_to_none=True)
-        pre = torch.tanh(torch.bmm(x_tr_k, w1) + b1)
-        pred = (torch.bmm(pre, w2).squeeze(-1) + b2
-                + torch.bmm(x_tr_k, w_lin).squeeze(-1))
-        r = y_tr_k - pred
+        pre = torch.tanh(torch.bmm(x_tr_b, w1 * mask_w1) + b1)
+        pred = (
+            torch.bmm(pre, w2).squeeze(-1)
+            + b2
+            + torch.bmm(x_tr_b, w_lin * mask_w1).squeeze(-1)
+        )
+        r = y_tr_b - pred
         if use_gmm:
             w = torch.softmax(rw, dim=-1)
-            sig = 1e-3 + F.softplus(rs)
+            sig = 0.05 + F.softplus(rs)
             mu = rm - (w * rm).sum(dim=-1, keepdim=True)
             diff = r.unsqueeze(-1) - mu.unsqueeze(1)
-            lp = (-0.5 * (diff ** 2) / (sig.unsqueeze(1) ** 2)
-                  - torch.log(sig).unsqueeze(1)
-                  - 0.5 * np.log(2.0 * np.pi))
-            nll = -torch.logsumexp(torch.log(w).unsqueeze(1) + lp, dim=-1).mean()
+            lp = (
+                -0.5 * (diff ** 2) / (sig.unsqueeze(1) ** 2)
+                - torch.log(sig).unsqueeze(1)
+                - 0.5 * math.log(2.0 * math.pi)
+            )
+            loss = -torch.logsumexp(torch.log(w).unsqueeze(1) + lp, dim=-1).mean(dim=1).sum()
         else:
-            var = r.var(dim=1, unbiased=False).clamp_min(1e-6)
-            nll = 0.5 * (torch.log(2.0 * np.pi * var) + (r ** 2).mean(dim=1) / var).mean()
-        nll.backward()
+            var = r.var(dim=1, unbiased=False).clamp_min(0.05 ** 2)
+            loss = (0.5 * (torch.log(2.0 * math.pi * var) + (r ** 2).mean(dim=1) / var)).sum()
+        loss.backward()
         opt.step()
 
+    results: List[Tuple[np.ndarray, np.ndarray]] = []
     with torch.no_grad():
-        if use_gmm:
-            w = torch.softmax(rw, dim=-1)
-            sig = 1e-3 + F.softplus(rs)
-            mu = rm - (w * rm).sum(dim=-1, keepdim=True)
-        else:
-            pre_tr = torch.tanh(torch.bmm(x_tr_k, w1) + b1)
-            pred_tr = (torch.bmm(pre_tr, w2).squeeze(-1) + b2
-                       + torch.bmm(x_tr_k, w_lin).squeeze(-1))
-            var_tr = (y_tr_k - pred_tr).var(dim=1, unbiased=False).clamp_min(1e-6)
-
-        for fi, (_, va_idx) in enumerate(folds):
-            x_v = x_pa[va_idx]
-            y_v = y[va_idx]
-            pre_v = torch.tanh(x_v @ w1[fi] + b1[fi])
-            pred_v = (pre_v @ w2[fi]).squeeze(-1) + b2[fi] + (x_v @ w_lin[fi]).squeeze(-1)
-            r_v = y_v - pred_v
-            oof_res[va_idx.numpy()] = r_v.numpy()
-            if use_gmm:
-                diff = r_v.unsqueeze(-1) - mu[fi].unsqueeze(0)
-                lp = (-0.5 * (diff ** 2) / (sig[fi] ** 2)
-                      - torch.log(sig[fi])
-                      - 0.5 * np.log(2.0 * np.pi))
-                ll = torch.logsumexp(torch.log(w[fi]).unsqueeze(0) + lp, dim=-1)
-            else:
-                v_f = var_tr[fi]
-                ll = -0.5 * (torch.log(2.0 * np.pi * v_f) + (r_v ** 2) / v_f)
-            oof_ll[va_idx.numpy()] = ll.numpy()
-    return oof_ll, oof_res
-
-
-def _make_folds(n: int, k_folds: int, seed: int) -> List[Tuple[torch.Tensor, torch.Tensor]]:
-    rng = np.random.default_rng(seed + 999)
-    perm = rng.permutation(n)
-    fold_bins = np.array_split(perm, k_folds)
-    folds: List[Tuple[torch.Tensor, torch.Tensor]] = []
-    for fi in range(k_folds):
-        va = torch.as_tensor(fold_bins[fi], dtype=torch.long)
-        tr = torch.as_tensor(
-            np.concatenate([fold_bins[k] for k in range(k_folds) if k != fi]),
-            dtype=torch.long,
+        pre_tr = torch.tanh(torch.bmm(x_tr_b, w1 * mask_w1) + b1)
+        pred_tr = (
+            torch.bmm(pre_tr, w2).squeeze(-1)
+            + b2
+            + torch.bmm(x_tr_b, w_lin * mask_w1).squeeze(-1)
         )
-        folds.append((tr, va))
-    return folds
+        r_tr_all = (y_tr_b - pred_tr).view(s_cnt, k_folds, m_tr).numpy().astype(np.float64)
+
+        w1_s = (w1 * mask_w1).view(s_cnt, k_folds, p, hidden)
+        b1_s = b1.view(s_cnt, k_folds, 1, hidden)
+        w2_s = w2.view(s_cnt, k_folds, hidden, 1)
+        b2_s = b2.view(s_cnt, k_folds, 1)
+        wl_s = (w_lin * mask_w1).view(s_cnt, k_folds, p, 1)
+
+        for si in range(s_cnt):
+            oof_ll = np.zeros(n, dtype=np.float64)
+            oof_res = np.zeros(n, dtype=np.float64)
+            for fi, (_, va_idx) in enumerate(folds):
+                x_v = x_pa[va_idx]
+                y_v = y[va_idx]
+                pre_v = torch.tanh(x_v @ w1_s[si, fi] + b1_s[si, fi])
+                pred_v = (
+                    (pre_v @ w2_s[si, fi]).squeeze(-1)
+                    + b2_s[si, fi]
+                    + (x_v @ wl_s[si, fi]).squeeze(-1)
+                )
+                r_va = (y_v - pred_v).numpy().astype(np.float64)
+                va_i = va_idx.numpy()
+                oof_res[va_i] = r_va
+                oof_ll[va_i] = fit_1d_gmm_eb_em(
+                    r_tr_all[si, fi], r_va, k_comp=k_comp if use_gmm else 1
+                )
+            results.append((oof_ll, oof_res))
+    return results
+
+
+class _CVCacheEvaluator:
+    """Cached batched K-fold OOF evaluator shared across Stage-3 passes."""
+
+    def __init__(
+        self,
+        x_np: np.ndarray,
+        k_folds: int = 5,
+        hidden: int = 16,
+        steps: int = 150,
+        k_comp: int = 3,
+        use_gmm: bool = True,
+        seed: int = 0,
+        cache: Optional[Dict[Tuple[int, Tuple[int, ...]], Tuple[np.ndarray, np.ndarray]]] = None,
+    ) -> None:
+        self.x_np = np.asarray(x_np, dtype=np.float64)
+        self.n, self.d = self.x_np.shape
+        self.x_t = torch.as_tensor(self.x_np, dtype=torch.float32)
+        self.folds = _make_folds(self.n, k_folds, seed)
+        self.hidden = hidden
+        self.steps = steps
+        self.k_comp = k_comp
+        self.use_gmm = use_gmm
+        self.seed = seed
+        self.cache = cache if cache is not None else {}
+        self.hsic_idx = np.random.default_rng(seed + 1337).choice(
+            self.n, size=min(self.n, 512), replace=False
+        )
+
+    def eval_batch(
+        self, target: int, parent_lists: List[List[int]]
+    ) -> List[Tuple[np.ndarray, np.ndarray]]:
+        keys = [(target, tuple(sorted(pl))) for pl in parent_lists]
+        uncached: List[Tuple[int, Tuple[int, ...]]] = []
+        seen = set()
+        for k in keys:
+            if k not in self.cache and k not in seen:
+                seen.add(k)
+                uncached.append(k)
+        if uncached:
+            empty = [k for k in uncached if len(k[1]) == 0]
+            non_empty = [k for k in uncached if len(k[1]) > 0]
+            for k in empty:
+                self.cache[k] = batched_cv_gmm_eval(
+                    self.x_t, target, [], [[]], self.folds,
+                    hidden=self.hidden, steps=self.steps,
+                    k_comp=self.k_comp, use_gmm=self.use_gmm, seed=self.seed,
+                )[0]
+            if non_empty:
+                union_pa = sorted({i for k in non_empty for i in k[1]})
+                masks = [[1 if v in k[1] else 0 for v in union_pa] for k in non_empty]
+                res_list = batched_cv_gmm_eval(
+                    self.x_t, target, union_pa, masks, self.folds,
+                    hidden=self.hidden, steps=self.steps,
+                    k_comp=self.k_comp, use_gmm=self.use_gmm, seed=self.seed,
+                )
+                for k, res in zip(non_empty, res_list):
+                    self.cache[k] = res
+        return [self.cache[k] for k in keys]
+
+    def node_eq14(
+        self, target: int, pa: List[int], lam_c: float = 0.05, hsic_ref: float = 0.01
+    ) -> float:
+        ll, res = self.eval_batch(target, [pa])[0]
+        sc = float(-ll.mean())
+        if lam_c > 0.0 and pa:
+            h = unbiased_hsic_1d_vec(
+                res[self.hsic_idx], self.x_np[np.ix_(self.hsic_idx, sorted(pa))]
+            )
+            sc += (lam_c / max(hsic_ref, 1e-12)) * max(0.0, h)
+        return sc
+
+
+def _backward_prune_with_eval(
+    g_in: np.ndarray, evaluator: _CVCacheEvaluator, threshold: float
+) -> np.ndarray:
+    g = np.asarray(g_in, dtype=np.float64).copy()
+    n, d = evaluator.n, evaluator.d
+    for j in range(d):
+        pa = [int(i) for i in np.nonzero(g[:, j] > 0)[0]]
+        if not pa:
+            continue
+        strong = set()
+        while pa:
+            test_cands = [i for i in pa if i not in strong]
+            if not test_cands:
+                break
+            subsets = [pa] + [[p for p in pa if p != c] for c in test_cands]
+            evals = evaluator.eval_batch(j, subsets)
+            base_ll = evals[0][0]
+            worst_c: Optional[int] = None
+            worst_t = float("inf")
+            for c, (sub_ll, _) in zip(test_cands, evals[1:]):
+                diff = base_ll - sub_ll
+                ts = float(diff.mean()) / (float(diff.std(ddof=1) / math.sqrt(n)) + 1e-12)
+                if ts > threshold + 2.0:
+                    strong.add(c)
+                if ts < worst_t:
+                    worst_t, worst_c = ts, c
+            if worst_c is not None and worst_t < threshold:
+                pa.remove(worst_c)
+                g[worst_c, j] = 0.0
+            else:
+                break
+    return g
+
+
+def _orient_swap_with_eval(
+    g_in: np.ndarray,
+    evaluator: _CVCacheEvaluator,
+    lam_c: float = 0.05,
+    hsic_ref: float = 0.01,
+    margin: float = 0.005,
+    max_passes: int = 2,
+) -> np.ndarray:
+    g = np.asarray(g_in, dtype=np.float64).copy()
+    d = evaluator.d
+    for _ in range(max_passes):
+        changed = False
+        edges_now = [(int(i), int(j)) for i in range(d) for j in range(d) if g[i, j] > 0]
+        for u, v in edges_now:
+            if g[u, v] <= 0:
+                continue
+            g[u, v] = 0.0
+            cyc = has_directed_path(g, u, v)
+            g[u, v] = 1.0
+            if cyc:
+                continue
+            pa_u = [int(i) for i in np.nonzero(g[:, u] > 0)[0]]
+            pa_v = [int(i) for i in np.nonzero(g[:, v] > 0)[0]]
+            evaluator.eval_batch(u, [pa_u, pa_u + [v]])
+            evaluator.eval_batch(v, [pa_v, [p for p in pa_v if p != u]])
+            cur_sc = (
+                evaluator.node_eq14(u, pa_u, lam_c, hsic_ref)
+                + evaluator.node_eq14(v, pa_v, lam_c, hsic_ref)
+            )
+            rev_sc = (
+                evaluator.node_eq14(u, pa_u + [v], lam_c, hsic_ref)
+                + evaluator.node_eq14(v, [p for p in pa_v if p != u], lam_c, hsic_ref)
+            )
+            if rev_sc < cur_sc - margin:
+                g[u, v] = 0.0
+                g[v, u] = 1.0
+                changed = True
+        if not changed:
+            break
+    return g
 
 
 def cv_backward_prune(
     x: np.ndarray,
     graph: np.ndarray,
     k_folds: int = 5,
-    threshold: float = 2.5,
+    threshold: float = 2.0,
     use_gmm: bool = True,
     hidden: int = 16,
     n_components: int = 3,
-    steps: int = 120,
+    steps: int = 150,
     seed: int = 0,
     cache: Optional[Dict[Tuple[int, Tuple[int, ...]], Tuple[np.ndarray, np.ndarray]]] = None,
 ) -> np.ndarray:
     """Prune conditionally redundant parents from a DAG via K-fold Vuong t-test."""
-    n, d = x.shape
-    if n < 2 * k_folds or threshold <= 0.0:
+    if x.shape[0] < 2 * k_folds or threshold <= 0.0:
         return np.asarray(graph, dtype=np.float64).copy()
-
-    x_t = torch.as_tensor(np.asarray(x, dtype=np.float64), dtype=torch.float64)
-    folds = _make_folds(n, k_folds, seed)
-    if cache is None:
-        cache = {}
-
-    def get_eval(target: int, pa_list: List[int]) -> Tuple[np.ndarray, np.ndarray]:
-        key = (target, tuple(sorted(pa_list)))
-        if key not in cache:
-            cache[key] = _cv_node_oof_eval(
-                x_t, target, list(key[1]), folds,
-                hidden=hidden, n_components=n_components,
-                steps=steps, use_gmm=use_gmm, seed=seed,
-            )
-        return cache[key]
-
-    g = np.asarray(graph, dtype=np.float64).copy()
-    for j in range(d):
-        parents = [int(i) for i in np.nonzero(g[:, j] > 0)[0]]
-        if not parents:
-            continue
-        base_ll, _ = get_eval(j, parents)
-        while parents:
-            worst_idx: Optional[int] = None
-            worst_score = float("inf")
-            worst_ll: Optional[np.ndarray] = None
-            for idx_p, cand in enumerate(parents):
-                sub = [p for p in parents if p != cand]
-                sub_ll, _ = get_eval(j, sub)
-                diff = base_ll - sub_ll
-                mean_d = float(diff.mean())
-                se_d = float(diff.std(ddof=1) / np.sqrt(n)) + 1e-12
-                score = mean_d / se_d
-                if score < worst_score:
-                    worst_score = score
-                    worst_idx = idx_p
-                    worst_ll = sub_ll
-            if worst_idx is not None and worst_score < threshold:
-                dropped = parents.pop(worst_idx)
-                g[dropped, j] = 0.0
-                base_ll = worst_ll
-            else:
-                break
-    return g
+    ev = _CVCacheEvaluator(
+        x, k_folds=k_folds, hidden=hidden, steps=steps,
+        k_comp=n_components, use_gmm=use_gmm, seed=seed, cache=cache,
+    )
+    return _backward_prune_with_eval(graph, ev, threshold)
 
 
 def eq14_acyclic_orient(
@@ -309,254 +431,48 @@ def eq14_acyclic_orient(
     use_gmm: bool = True,
     hidden: int = 16,
     n_components: int = 3,
-    steps: int = 120,
+    steps: int = 150,
     margin: float = 0.005,
     max_passes: int = 2,
     seed: int = 0,
     cache: Optional[Dict[Tuple[int, Tuple[int, ...]], Tuple[np.ndarray, np.ndarray]]] = None,
 ) -> np.ndarray:
-    """Refine locally reversed edges on a DAG using Eq.(14)'s OOF NLL + local HSIC.
-
-    Reverses u -> v to v -> u only if acyclicity is strictly preserved and the
-    two-endpoint Eq.(14) objective decreases by at least `margin`.
-    """
-    n, d = x.shape
-    if n < 2 * k_folds:
+    """Refine locally reversed DAG edges via Eq.(14) two-endpoint OOF objective."""
+    if x.shape[0] < 2 * k_folds:
         return np.asarray(graph, dtype=np.float64).copy()
-
-    x_np = np.asarray(x, dtype=np.float64)
-    x_t = torch.as_tensor(x_np, dtype=torch.float64)
-    folds = _make_folds(n, k_folds, seed)
-    if cache is None:
-        cache = {}
-
-    # Cap HSIC subsample to 512 rows for O(1) cost when n is large (e.g. 3000)
-    if n > 512:
-        hsic_idx = np.random.default_rng(seed + 1337).choice(n, size=512, replace=False)
-    else:
-        hsic_idx = np.arange(n)
-
-    def node_score(target: int, pa_list: List[int]) -> float:
-        key = (target, tuple(sorted(pa_list)))
-        if key not in cache:
-            cache[key] = _cv_node_oof_eval(
-                x_t, target, list(key[1]), folds,
-                hidden=hidden, n_components=n_components,
-                steps=steps, use_gmm=use_gmm, seed=seed,
-            )
-        ll, res = cache[key]
-        score = float(-ll.mean())
-        if lam_c > 0.0 and key[1]:
-            h_val = _unbiased_hsic_1d_vec(res[hsic_idx], x_np[np.ix_(hsic_idx, list(key[1]))])
-            score += (lam_c / max(hsic_ref, 1e-12)) * h_val
-        return score
-
-    g = np.asarray(graph, dtype=np.float64).copy()
-    for _ in range(max_passes):
-        changed = False
-        edges = [(int(u), int(v)) for u, v in np.argwhere(g > 0)]
-        for u, v in edges:
-            if g[u, v] <= 0:
-                continue
-            # Check acyclicity: reversing u -> v creates a cycle iff another path u ~> v exists
-            g[u, v] = 0.0
-            would_cycle = _has_directed_path(g, u, v)
-            g[u, v] = 1.0
-            if would_cycle:
-                continue
-
-            pa_u = [int(i) for i in np.nonzero(g[:, u] > 0)[0]]
-            pa_v = [int(i) for i in np.nonzero(g[:, v] > 0)[0]]
-            s_curr = node_score(u, pa_u) + node_score(v, pa_v)
-            pa_u_flip = pa_u + [v]
-            pa_v_flip = [i for i in pa_v if i != u]
-            s_flip = node_score(u, pa_u_flip) + node_score(v, pa_v_flip)
-
-            if s_curr - s_flip > margin:
-                g[u, v] = 0.0
-                g[v, u] = 1.0
-                changed = True
-        if not changed:
-            break
-    return g
+    ev = _CVCacheEvaluator(
+        x, k_folds=k_folds, hidden=hidden, steps=steps,
+        k_comp=n_components, use_gmm=use_gmm, seed=seed, cache=cache,
+    )
+    return _orient_swap_with_eval(
+        graph, ev, lam_c=lam_c, hsic_ref=hsic_ref, margin=margin, max_passes=max_passes
+    )
 
 
-def _topological_order_dag(g: np.ndarray) -> List[int]:
-    """Kahn topological order of an acyclic adjacency matrix."""
-    d = g.shape[0]
-    indeg = (g > 0).sum(axis=0).astype(int)
-    ready = [i for i in range(d) if indeg[i] == 0]
-    order: List[int] = []
-    while ready:
-        cur = ready.pop(0)
-        order.append(cur)
-        for nxt in np.nonzero(g[cur] > 0)[0]:
-            nxt_i = int(nxt)
-            indeg[nxt_i] -= 1
-            if indeg[nxt_i] == 0:
-                ready.append(nxt_i)
-    return order
-
-
-def cv_forward_recover(
+def refine_dag_stage3(
     x: np.ndarray,
-    graph: np.ndarray,
-    rho: Optional[np.ndarray] = None,
-    c_mask: Optional[np.ndarray] = None,
-    k_folds: int = 5,
-    threshold: float = 3.5,
-    top_k_pred: int = 5,
-    max_add_per_node: int = 2,
-    use_gmm: bool = True,
-    hidden: int = 16,
-    n_components: int = 3,
-    steps: int = 120,
-    seed: int = 0,
-    cache: Optional[Dict[Tuple[int, Tuple[int, ...]], Tuple[np.ndarray, np.ndarray]]] = None,
-) -> np.ndarray:
-    """Forward-recover missed true parents strictly within a DAG topological order.
-
-    For each node j, inspects the top-k predecessors (ordered before j in the
-    current DAG/ordering, optionally restricted to c_mask) most correlated with
-    node j's current OOF residual, adding a parent only if it passes a strict
-    K-fold OOF Vuong t-test (>= threshold) and never introduces a cycle.
-    """
-    n, d = x.shape
-    if n < 2 * k_folds or threshold <= 0.0:
-        return np.asarray(graph, dtype=np.float64).copy()
-
-    x_np = np.asarray(x, dtype=np.float64)
-    x_t = torch.as_tensor(x_np, dtype=torch.float64)
-    folds = _make_folds(n, k_folds, seed)
-    if cache is None:
-        cache = {}
-
-    def get_eval(target: int, pa_list: List[int]) -> Tuple[np.ndarray, np.ndarray]:
-        key = (target, tuple(sorted(pa_list)))
-        if key not in cache:
-            cache[key] = _cv_node_oof_eval(
-                x_t, target, list(key[1]), folds,
-                hidden=hidden, n_components=n_components,
-                steps=steps, use_gmm=use_gmm, seed=seed,
-            )
-        return cache[key]
-
-    g = np.asarray(graph, dtype=np.float64).copy()
-    # Derive a valid topological order consistent with the current DAG g
-    # (tie-breaking by descending rho if provided).
-    indeg = (g > 0).sum(axis=0).astype(int)
-    remaining = set(range(d))
-    topo: List[int] = []
-    while remaining:
-        ready = [i for i in remaining if indeg[i] == 0]
-        if not ready:
-            break
-        if rho is not None:
-            ready.sort(key=lambda idx: (-float(rho[idx]), idx))
-        else:
-            ready.sort()
-        pick = ready[0]
-        topo.append(pick)
-        remaining.discard(pick)
-        for nxt in np.nonzero(g[pick] > 0)[0]:
-            indeg[int(nxt)] -= 1
-    if len(topo) != d:
-        return g
-
-    pos = np.empty(d, dtype=np.int64)
-    for rank, node in enumerate(topo):
-        pos[node] = rank
-
-    # Pre-standardize columns for fast residual correlation ranking
-    x_std = (x_np - x_np.mean(axis=0, keepdims=True)) / (x_np.std(axis=0, keepdims=True) + 1e-12)
-
-    for j in topo:
-        parents = [int(i) for i in np.nonzero(g[:, j] > 0)[0]]
-        pa_set = set(parents)
-        preds = [i for i in range(d) if pos[i] < pos[j] and i not in pa_set]
-        if c_mask is not None:
-            preds = [i for i in preds if c_mask[i, j] > 0]
-        if not preds:
-            continue
-
-        base_ll, base_res = get_eval(j, parents)
-        for _ in range(max_add_per_node):
-            r_std = (base_res - base_res.mean()) / (base_res.std() + 1e-12)
-            # Rank candidate predecessors by |Pearson| + |Pearson on squared| to catch nonlinear ties
-            r2 = base_res ** 2
-            r2_std = (r2 - r2.mean()) / (r2.std() + 1e-12)
-            c1 = np.abs(x_std[:, preds].T @ r_std) / n
-            c2 = np.abs(x_std[:, preds].T @ r2_std) / n
-            scores_corr = np.maximum(c1, c2)
-            top_idx = np.argsort(-scores_corr)[:min(top_k_pred, len(preds))]
-
-            best_cand: Optional[int] = None
-            best_t = threshold
-            best_eval = None
-            for idx_c in top_idx:
-                cand = preds[int(idx_c)]
-                new_pa = parents + [cand]
-                cand_ll, cand_res = get_eval(j, new_pa)
-                diff = cand_ll - base_ll
-                mean_d = float(diff.mean())
-                se_d = float(diff.std(ddof=1) / np.sqrt(n)) + 1e-12
-                t_val = mean_d / se_d
-                if t_val > best_t:
-                    best_t = t_val
-                    best_cand = cand
-                    best_eval = (cand_ll, cand_res)
-
-            if best_cand is not None and best_eval is not None:
-                g[best_cand, j] = 1.0
-                parents.append(best_cand)
-                preds.remove(best_cand)
-                base_ll, base_res = best_eval
-                if not preds:
-                    break
-            else:
-                break
-    return g
-
-
-def eq14_oof_graph_score(
-    x: np.ndarray,
-    graph: np.ndarray,
-    lam_s: float = 0.02,
+    g_init: np.ndarray,
     lam_c: float = 0.05,
-    hsic_ref: float = 0.01,
+    t_prune: float = 2.0,
     k_folds: int = 5,
+    k_comp: int = 3,
     use_gmm: bool = True,
-    hidden: int = 16,
-    n_components: int = 3,
-    steps: int = 120,
+    do_prune: bool = True,
+    do_orient: bool = True,
     seed: int = 0,
-    cache: Optional[Dict[Tuple[int, Tuple[int, ...]], Tuple[np.ndarray, np.ndarray]]] = None,
-) -> float:
-    """Unsupervised Eq.(14) out-of-fold objective sum_j [-OOF_LL_j + lam_s|Pa(j)| + lam_c HSIC_u]."""
-    n, d = x.shape
-    x_np = np.asarray(x, dtype=np.float64)
-    x_t = torch.as_tensor(x_np, dtype=torch.float64)
-    folds = _make_folds(n, k_folds, seed)
-    if cache is None:
-        cache = {}
-    if n > 512:
-        hsic_idx = np.random.default_rng(seed + 1337).choice(n, size=512, replace=False)
-    else:
-        hsic_idx = np.arange(n)
-
-    total = 0.0
-    for j in range(d):
-        pa = tuple(sorted(int(i) for i in np.nonzero(graph[:, j] > 0)[0]))
-        key = (j, pa)
-        if key not in cache:
-            cache[key] = _cv_node_oof_eval(
-                x_t, j, list(pa), folds,
-                hidden=hidden, n_components=n_components,
-                steps=steps, use_gmm=use_gmm, seed=seed,
-            )
-        ll, res = cache[key]
-        total += float(-ll.mean()) + lam_s * len(pa)
-        if lam_c > 0.0 and pa:
-            h_val = _unbiased_hsic_1d_vec(res[hsic_idx], x_np[np.ix_(hsic_idx, list(pa))])
-            total += (lam_c / max(hsic_ref, 1e-12)) * h_val
-    return float(total)
+) -> np.ndarray:
+    """Run unified Stage-3 consistency refinement (prune -> orient -> prune)."""
+    if x.shape[0] < 2 * k_folds or (not do_prune and not do_orient):
+        return np.asarray(g_init, dtype=np.float64).copy()
+    ev = _CVCacheEvaluator(
+        x, k_folds=k_folds, hidden=16, steps=150,
+        k_comp=k_comp, use_gmm=use_gmm, seed=seed,
+    )
+    g = np.asarray(g_init, dtype=np.float64).copy()
+    if do_prune and t_prune > 0.0:
+        g = _backward_prune_with_eval(g, ev, t_prune)
+    if do_orient:
+        g = _orient_swap_with_eval(g, ev, lam_c=lam_c, hsic_ref=0.01, margin=0.005, max_passes=2)
+    if do_prune and t_prune > 0.0:
+        g = _backward_prune_with_eval(g, ev, t_prune)
+    return g

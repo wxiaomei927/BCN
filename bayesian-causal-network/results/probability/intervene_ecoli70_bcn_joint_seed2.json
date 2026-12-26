@@ -1,7 +1,7 @@
 {
   "status": "ok",
   "graph_type": "dag",
-  "ate_rmse": 0.35180169671988776,
+  "ate_rmse": 0.44385896035473105,
   "n_targets": 22,
   "n_effects": 406,
   "note": "",

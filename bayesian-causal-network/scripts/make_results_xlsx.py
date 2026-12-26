@@ -51,15 +51,11 @@ METHODS = [
 ]
 
 ABLATION_VARIANTS = [
-    ("BCN", "完整模型"),
-    ("BCN-ns", "去除稀疏项（λ_s=0，同步关闭阶段3剪枝）"),
-    ("BCN-nh", "去除局部独立项（λ_c=0）"),
-    ("BCN-nsnh", "同时去除稀疏项与局部独立项（λ_s=0, λ_c=0）"),
-    ("BCN-np", "去除预筛选掩码（C 取全 1）"),
-    ("BCN-Gauss", "高斯 MLE 代理替代高斯混合模型（式 10）"),
-    ("BCN-nRLOO", "去除留一基线（无基线 REINFORCE，b=0，验证定理 3 方差削减）"),
-    ("BCN-2st", "两阶段解耦（先图搜索后拟合 CPD）"),
-    ("BCN-nPrune", "关闭阶段 3 校准剪枝/定向精修/前向恢复"),
+    ("BCN", "BCN", "完整模型"),
+    ("BCN-np", "BCN-w/o-Screen", "去除阶段 1 稀疏预筛选掩码（C 取全 1）"),
+    ("BCN-Gauss", "BCN-w/o-GMM", "去除阶段 2 高斯混合噪声模型（退化为单高斯 MLE）"),
+    ("BCN-nRefine", "BCN-w/o-Refine", "去除阶段 3 折外一致性精修（直接输出阶段 2 无环图）"),
+    ("BCN-2st", "BCN-w/o-Joint", "去除结构-参数联合学习（拆为先学图后拟合 CPD 两阶段）"),
 ]
 
 REPEATS = 5
@@ -659,16 +655,16 @@ def sheet_ablation(wb) -> None:
                          ("light_tunnel", "LightTunnel（20 变量 / 39 真边，5 种子）")):
         row = subtitle(ws, row, ds_label, ncols)
         row = header(ws, row, labels)
-        for v_key, v_desc in ABLATION_VARIANTS:
+        for v_key, v_label, v_desc in ABLATION_VARIANTS:
             recs = load_ablation(ds, v_key)
             if not recs and v_key == "BCN":
                 recs = load_bcn(ds)
             ok = [r for r in recs if r.get("status", "ok") == "ok" and "f1" in r]
             if not ok:
                 status = "未完成（超时）" if any(r.get("status") == "unfinished" for r in recs) else "待跑"
-                row = put(ws, row, [v_key, status] + ["—"] * (ncols - 3) + [v_desc])
+                row = put(ws, row, [v_label, status] + ["—"] * (ncols - 3) + [v_desc])
                 continue
-            cells = [v_key]
+            cells = [v_label]
             for mk in m_keys:
                 vals = [r[mk] for r in ok if r.get(mk) is not None]
                 cells.append(fmt_metric(vals, mk) if vals else "—")
@@ -676,7 +672,7 @@ def sheet_ablation(wb) -> None:
             row = put(ws, row, cells)
         row += 1
 
-    row = note(ws, row, "注：消融三分量直接验证方法论各模块职责——稀疏项与校准剪枝抑制多边、局部独立项抑制反向边、预筛选加速并提升信噪比、GMM 适配非高斯噪声、RLOO 与联合学习保障收敛质量。")
+    row = note(ws, row, "注：5 组单模块消融分别检验稀疏预筛选（阶段 1）、高斯混合噪声模型（阶段 2）、折外一致性精修（阶段 3）与结构-参数联合学习的独立贡献。")
 
 
 def sheet_sensitivity(wb) -> None:
@@ -690,6 +686,35 @@ def sheet_sensitivity(wb) -> None:
 
     row = title(ws, 1, "表 6　关键超参数敏感性分析（独立调参验证集 ECOLI70 seed=2，零测试集泄露）", ncols)
     row = header(ws, row, labels)
+
+    v2_sens = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_v2_sensitivity.json"))
+    if v2_sens and "sweeps" in v2_sens:
+        param_meta = [
+            ("lam_g", "组稀疏权重 λ_g", "阶段1局部回归 Group-Lasso 正则权重（式 2）"),
+            ("gamma", "预筛选阈值 γ", "阶段1交叉拟合折外 ΔR² 对称掩码阈值（式 3）"),
+            ("n_components", "混合分量数 K", "阶段2/3高斯混合噪声分量数（式 9-10）"),
+            ("lam_s", "稀疏惩罚权重 λ_s", "阶段2连续 L1 结构稀疏权重（式 14）"),
+            ("lam_c", "局部独立权重 λ_c", "阶段2/3逐边门控无偏 HSIC_u 权重（式 14）"),
+            ("t_prune", "校准剪枝阈值 t_prune", "阶段3折外 Vuong 配对检验阈值（标准 2σ=2.0）"),
+        ]
+        for p_key, p_label, p_desc in param_meta:
+            for item in v2_sens["sweeps"].get(p_key, []):
+                mark = "【定稿】" if item.get("is_default") else ""
+                row = put(ws, row, [
+                    p_label,
+                    f"{item['value']}{mark}",
+                    f"{item['f1']:.4f}±{item['f1_std']:.4f}",
+                    f"{item['prec']:.4f}",
+                    f"{item['rec']:.4f}",
+                    f"{item['shd']:.1f}±{item['shd_std']:.1f}",
+                    f"{item['missing']:.1f}",
+                    f"{item['extra']:.1f}",
+                    f"{item['reversed']:.1f}",
+                    f"{p_desc}（3种子均值，耗时 {item['runtime']:.1f}s）",
+                ])
+        row += 1
+        row = note(ws, row, "注：本表所有敏感性实验均严格在独立验证集 ECOLI70 seed=2 上单因素扫描（3种子均值±标准差），零评测集泄露。")
+        return
 
     r4 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round4.json")) or {}
     r5 = read_json(os.path.join(TUNE_DIR, "ecoli70_seed2_round5.json")) or {}
@@ -853,7 +878,7 @@ def sheet_efficiency(wb) -> None:
         cells.append(fmt_metric(agg_bcn["runtime"], "runtime"))
     else:
         cells.append(bcn_failure_note([r for g in CAUS_GRAPHS for r in load_bcn(g, True)]))
-    cells.append("含 M=3 多粒子变分优化与阶段 3 校准精修，100 变量均低于 3100 秒")
+    cells.append("单路连续 M-矩阵对数行列式联合优化 + 阶段 3 批量折外精修与热启动校准")
     row = put(ws, row, cells)
 
     row += 2
@@ -894,7 +919,7 @@ def sheet_efficiency(wb) -> None:
         ])
 
     row += 1
-    row = note(ws, row, "注：所有方法均在同一台机器上严格串行独占 CPU 测量；校准精修耗时含阶段 3 折外 Vuong 剪枝/定向/恢复、多粒子择优评分与固定图纯似然短步校准。")
+    row = note(ws, row, "注：所有方法均在同一台机器上严格串行独占 CPU 测量；校准精修耗时含阶段 3 批量折外 Vuong 剪枝/无环定向精修与全批量热启动 CPD 校准。")
 
 
 def main() -> None:

@@ -13,8 +13,8 @@ def build_figure() -> plt.Figure:
     apply_jos_style()
 
     methods = ["LGES", "LoSAM", "SDCD", "Hybrid\nTop-Down", "BCN", "BCN-post"]
-    means = [0.3167, 0.4109, 0.3900, 0.4016, 0.3539, 0.3499]
-    stds = [0.0, 0.0, 0.0159, 0.0, 0.0187, 0.0183]
+    means = [0.3167, 0.4109, 0.3900, 0.4016, 0.4323, 0.4359]
+    stds = [0.0, 0.0, 0.0159, 0.0, 0.0110, 0.0165]
     colors = [
         BAR_COLORS["blue"],
         BAR_COLORS["purple"],
@@ -26,7 +26,7 @@ def build_figure() -> plt.Figure:
     truth_ref = 0.0699
 
     x = np.arange(len(methods))
-    fig, ax = plt.subplots(figsize=(6.2, 3.7))
+    fig, ax = plt.subplots(figsize=(6.4, 3.8))
 
     bars = ax.bar(
         x, means, width=0.52, color=colors, edgecolor="white", linewidth=0.6,
@@ -54,8 +54,8 @@ def build_figure() -> plt.Figure:
     ax.set_xticks(x)
     ax.set_xticklabels(methods)
     ax.set_ylabel("ATE RMSE")
-    ax.set_ylim(0.0, 0.49)
-    ax.legend(loc="upper right", edgecolor="#000000")
+    ax.set_ylim(0.0, 0.55)
+    ax.legend(loc="upper left", edgecolor="#000000")
     style_bar_axis(ax)
 
     fig.tight_layout()

@@ -19,7 +19,7 @@ def build_figure() -> plt.Figure:
         ("SDCD", [143.1, 68.2, 73.5], [False, False, False], BAR_COLORS["purple"]),
         ("DiCoLa", [1.6, 1.7, 8.6], [False, False, False], BAR_COLORS["orange"]),
         ("Hybrid Top-Down", [106.1, 98.3, 384.9], [False, False, False], BAR_COLORS["green"]),
-        ("BCN", [341.7, 1002.4, 2778.6], [False, False, False], BAR_COLORS["red"]),
+        ("BCN", [29.3, 56.6, 270.6], [False, False, False], BAR_COLORS["red"]),
     ]
 
     x = np.arange(len(datasets))

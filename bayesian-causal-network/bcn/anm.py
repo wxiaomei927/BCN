@@ -1,19 +1,19 @@
-"""Neural additive noise model for BCN: Eq.8 residuals, Eq.9 GMM constraints, Eq.10 NLL.
+r"""Neural additive noise model for BCN: Eq.(8)-(10) residuals, GMM constraints, NLL.
 
-Each node owns a single-hidden-layer MLP that predicts the node from its parents,
-with the parent set supplied by a graph mask. The residual is then modelled by a
-K-component one-dimensional Gaussian mixture, which lets the noise be skewed,
-heavy-tailed or multi-modal instead of forcing a Gaussian assumption.
-
-Eq.9 imposes three normalisations that keep the density well behaved: the mixture
-weights are a softmax, the standard deviations have a positive floor, and the
-mixture mean is re-centred to zero so that the MLP keeps the intercept and the
-GMM does not compete with it.
+Contains:
+  * `ContinuousBCN`: float32 coupled continuous-weight Neural ANM + K-GMM used in
+    Stage 2, where structural adjacency W_{ij}(theta) = C_{ij} sqrt(||w1_{j,i}||_2^2
+    + w_lin_{j,i}^2) is induced directly by the first-layer and linear-skip weights.
+  * `NeuralANM` (`BatchedMaskedMLP` + `GMMHead`): float64 fixed-graph Neural ANM
+    used for Stage 3 residual-scale-matched warm-start calibration, shared CPD
+    fitting (`bcn/cpd.py`), and do-intervention inference (`bcn/intervene.py`).
+  * `MaskedMLP`: per-node reference module verified against `BatchedMaskedMLP`.
 """
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+import math
+from typing import Optional
 
 import numpy as np
 import torch
@@ -22,13 +22,7 @@ import torch.nn.functional as F
 
 
 class MaskedMLP(nn.Module):
-    """Single-hidden-layer regressor applied to masked inputs.
-
-    The mask selects the parent columns of the target node, so the same module
-    shape serves every node of a candidate graph. This class is the reference
-    implementation; NeuralANM holds all nodes in one batched module instead,
-    and the two are checked against each other in the unit tests.
-    """
+    """Single-hidden-layer regressor applied to masked inputs (reference module)."""
 
     def __init__(self, d: int, hidden: int, seed: int) -> None:
         super().__init__()
@@ -46,15 +40,7 @@ class MaskedMLP(nn.Module):
 
 
 class BatchedMaskedMLP(nn.Module):
-    """The regressors of all nodes held in one batched module.
-
-    Node j predicts its value from the masked parent columns. All d nodes are
-    evaluated in a single set of matrix products, which removes the per-node
-    Python overhead that dominates the runtime once d grows past a few tens.
-
-    The weights are stored as w1[j, i, h], the first-layer weight of node j for
-    input variable i, so the layout matches the per-node reference module.
-    """
+    """All d node regressors held in one batched float64 module."""
 
     def __init__(self, d: int, hidden: int, seed: int, use_skip: bool = False) -> None:
         super().__init__()
@@ -81,17 +67,6 @@ class BatchedMaskedMLP(nn.Module):
                 self.w_lin.uniform_(-bound1, bound1, generator=gen)
 
     def forward(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
-        """Predict every node from its parents.
-
-        Args:
-            x: observations of shape (m, d).
-            graph: adjacency of shape (d, d) with graph[i, j] = 1 meaning i -> j.
-
-        Returns:
-            tensor of shape (m, d) with the prediction of every node.
-        """
-        # The parent mask zeroes the first-layer weights of the non-parents,
-        # which is equivalent to zeroing the corresponding input columns.
         w1 = self.w1 * graph.t().unsqueeze(-1)
         pre = torch.tanh(torch.einsum("mi,jih->mjh", x, w1) + self.b1)
         out = torch.einsum("mjh,jh->mj", pre, self.w2) + self.b2
@@ -101,19 +76,6 @@ class BatchedMaskedMLP(nn.Module):
         return out
 
     def forward_node(self, x: torch.Tensor, graph: torch.Tensor, j: int) -> torch.Tensor:
-        """Predict a single node from its parents.
-
-        Used where the nodes have to be evaluated one at a time, for instance
-        when sampling an interventional distribution along a topological order.
-
-        Args:
-            x: observations of shape (m, d).
-            graph: adjacency of shape (d, d) with graph[i, j] = 1 meaning i -> j.
-            j: index of the node to predict.
-
-        Returns:
-            tensor of shape (m,).
-        """
         w1 = self.w1[j] * graph[:, j].unsqueeze(-1)
         pre = torch.tanh(x @ w1 + self.b1[j])
         out = pre @ self.w2[j] + self.b2[j]
@@ -122,12 +84,6 @@ class BatchedMaskedMLP(nn.Module):
         return out
 
     def parent_group_norms(self, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
-        """L2 norm of each (parent i -> target j) input weight group, shape (d, d).
-
-        Entry [j, i] is the group norm of parent i inside node j's regressor.
-        When mask (adjacency shape (d, d) with mask[i, j] = 1 for i -> j) is
-        provided, non-candidate entries are zeroed out.
-        """
         sq = (self.w1 ** 2).sum(dim=-1)
         if self.w_lin is not None:
             sq = sq + self.w_lin ** 2
@@ -138,11 +94,7 @@ class BatchedMaskedMLP(nn.Module):
 
 
 class GMMHead(nn.Module):
-    """K-component one-dimensional Gaussian mixture over the residuals.
-
-    Eq.9: w = softmax(a), sigma = sigma_min + softplus(s), and the mixture mean
-    is shifted so that sum_k w_k mu_k = 0.
-    """
+    """K-component 1D Gaussian mixture over node residuals (Eq. 9-10)."""
 
     def __init__(self, d: int, n_components: int, sigma_min: float, seed: int) -> None:
         super().__init__()
@@ -158,52 +110,36 @@ class GMMHead(nn.Module):
             self.raw_mean.uniform_(-0.1, 0.1, generator=gen)
 
     def weights(self) -> torch.Tensor:
-        """Normalised mixture weights, one row per node."""
         return torch.softmax(self.raw_weight, dim=-1)
 
     def scales(self) -> torch.Tensor:
-        """Standard deviations with the positive floor of Eq.9."""
         return self.sigma_min + F.softplus(self.raw_scale)
 
     def means(self) -> torch.Tensor:
-        """Mixture means re-centred to zero mean under the mixture weights."""
         w = self.weights()
         mu = self.raw_mean
-        centre = (w * mu).sum(dim=-1, keepdim=True)
-        return mu - centre
+        return mu - (w * mu).sum(dim=-1, keepdim=True)
 
     def log_prob(self, residuals: torch.Tensor) -> torch.Tensor:
-        """Log density of each residual under its mixture.
-
-        Args:
-            residuals: tensor of shape (m, d) holding the residual of every node.
-
-        Returns:
-            tensor of shape (m, d) with the log density per sample and node.
-        """
         w = self.weights()
         mu = self.means()
         sigma = self.scales()
-
-        # residuals: (m, d) -> (m, d, 1) against component params (d, k)
         diff = residuals.unsqueeze(-1) - mu.unsqueeze(0)
         var = (sigma ** 2).unsqueeze(0)
-        log_comp = -0.5 * (diff ** 2) / var - torch.log(sigma).unsqueeze(0) \
-            - 0.5 * np.log(2.0 * np.pi)
+        log_comp = (
+            -0.5 * (diff ** 2) / var
+            - torch.log(sigma).unsqueeze(0)
+            - 0.5 * math.log(2.0 * math.pi)
+        )
         log_mix = torch.log(w).unsqueeze(0) + log_comp
         return torch.logsumexp(log_mix, dim=-1)
 
     def nll(self, residuals: torch.Tensor) -> torch.Tensor:
-        """Mean negative log density per node, as in Eq.10."""
         return -self.log_prob(residuals).mean(dim=0)
 
 
 class NeuralANM(nn.Module):
-    """The CPD parameters of BCN: one masked MLP and one GMM per node.
-
-    The regressors are held in a single batched module, so all nodes are
-    evaluated at once; the GMM head is already batched over the nodes.
-    """
+    """Fixed-graph Neural ANM + K-GMM (float64) for calibration & intervention."""
 
     def __init__(
         self,
@@ -222,32 +158,146 @@ class NeuralANM(nn.Module):
         self.gmm = GMMHead(d, n_components, sigma_min, seed + 7919)
 
     def predictions(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
-        """Regression predictions f_theta_j of every node, shape (m, d)."""
         return self.mlp(x, graph)
 
     def residuals(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
-        """Residuals of Eq.8: eps_j = x_j - f_theta_j(G_:j * x).
-
-        Args:
-            x: observations of shape (m, d).
-            graph: adjacency of shape (d, d) with graph[i, j] = 1 meaning i -> j.
-
-        Returns:
-            residuals of shape (m, d).
-        """
         return x - self.predictions(x, graph)
 
     def nll(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
-        """Per-node negative log likelihood of Eq.10."""
         return self.gmm.nll(self.residuals(x, graph))
 
     def total_nll(self, x: torch.Tensor, graph: torch.Tensor) -> torch.Tensor:
-        """Scalar negative log likelihood summed over nodes."""
         return self.nll(x, graph).sum()
 
     def nll_from_residuals(self, residuals: torch.Tensor) -> torch.Tensor:
-        """Per-node negative log likelihood from already computed residuals."""
         return self.gmm.nll(residuals)
+
+
+class ContinuousBCN(nn.Module):
+    """Stage-2 coupled continuous-weight Neural ANM + K-GMM (float32).
+
+    The weighted adjacency matrix is induced directly from the parent-input
+    weight groups masked by the Stage-1 symmetric candidate matrix C:
+
+        W_{ij}(theta) = C_{ij} * sqrt(||w1_{j, i}||_2^2 + w_lin_{j, i}^2 + eps)
+
+    enabling end-to-end exact gradient flow through the M-matrix log-det
+    acyclicity barrier, GMM negative log-likelihood, and pairwise gated HSIC_u.
+    """
+
+    def __init__(
+        self,
+        d: int,
+        c_mask: np.ndarray,
+        hidden: int = 32,
+        n_components: int = 3,
+        sigma_min: float = 0.05,
+        seed: int = 0,
+    ) -> None:
+        super().__init__()
+        self.d = d
+        self.hidden = hidden
+        self.k = n_components
+        self.sigma_min = sigma_min
+        self.register_buffer("c_mask", torch.as_tensor(c_mask, dtype=torch.float32))
+
+        gen = torch.Generator().manual_seed(seed)
+        b2_lim = 1.0 / math.sqrt(hidden)
+        self.w1 = nn.Parameter(
+            torch.empty(d, d, hidden, dtype=torch.float32).uniform_(-0.02, 0.02, generator=gen)
+        )
+        self.b1 = nn.Parameter(torch.zeros(d, hidden, dtype=torch.float32))
+        self.w2 = nn.Parameter(
+            torch.empty(d, hidden, dtype=torch.float32).uniform_(-b2_lim, b2_lim, generator=gen)
+        )
+        self.b2 = nn.Parameter(torch.zeros(d, dtype=torch.float32))
+        self.w_lin = nn.Parameter(
+            torch.empty(d, d, dtype=torch.float32).uniform_(-0.02, 0.02, generator=gen)
+        )
+
+        self.raw_w = nn.Parameter(torch.zeros(d, n_components, dtype=torch.float32))
+        self.raw_s = nn.Parameter(torch.zeros(d, n_components, dtype=torch.float32))
+        self.raw_m = nn.Parameter(
+            torch.empty(d, n_components, dtype=torch.float32).uniform_(-0.1, 0.1, generator=gen)
+        )
+
+    def adjacency(self) -> torch.Tensor:
+        """Continuous weighted adjacency W(theta) of shape (d, d) supported on C."""
+        w1_m = self.w1 * self.c_mask.t().unsqueeze(-1)
+        wlin_m = self.w_lin * self.c_mask.t()
+        sq = (w1_m ** 2).sum(dim=-1) + (wlin_m ** 2)
+        return torch.sqrt(sq + 1e-12).t() * self.c_mask
+
+    def residuals(self, x: torch.Tensor) -> torch.Tensor:
+        """Residuals eps = x - f_theta(x) masked by C."""
+        w1_m = self.w1 * self.c_mask.t().unsqueeze(-1)
+        wlin_m = self.w_lin * self.c_mask.t()
+        pre = torch.tanh(torch.einsum("ni,jih->njh", x, w1_m) + self.b1)
+        pred = torch.einsum("njh,jh->nj", pre, self.w2) + self.b2 + x @ wlin_m.t()
+        return x - pred
+
+    def gmm_nll(self, resid: torch.Tensor) -> torch.Tensor:
+        """Per-node K-GMM negative log-likelihood (Eq. 10), shape (d,)."""
+        w = torch.softmax(self.raw_w, dim=-1)
+        sig = self.sigma_min + F.softplus(self.raw_s)
+        mu = self.raw_m - (w * self.raw_m).sum(dim=-1, keepdim=True)
+        diff = resid.unsqueeze(-1) - mu.unsqueeze(0)
+        lp = (
+            -0.5 * (diff ** 2) / (sig.unsqueeze(0) ** 2)
+            - torch.log(sig).unsqueeze(0)
+            - 0.5 * math.log(2.0 * math.pi)
+        )
+        return -torch.logsumexp(torch.log(w).unsqueeze(0) + lp, dim=-1).mean(dim=0)
+
+    def gauss_nll(self, resid: torch.Tensor) -> torch.Tensor:
+        """Per-node Gaussian MLE NLL proxy (for BCN-Gauss ablation), shape (d,)."""
+        var = resid.var(dim=0, unbiased=False).clamp_min(self.sigma_min ** 2)
+        return 0.5 * (torch.log(2.0 * math.pi * var) + (resid ** 2).mean(dim=0) / var)
+
+    def to_neural_anm(
+        self,
+        graph_star: np.ndarray,
+        w_stage2: np.ndarray,
+        x_fit: np.ndarray,
+        sigma_min: float = 1e-3,
+        seed: int = 0,
+    ) -> NeuralANM:
+        """Transfer Stage-2 mechanisms into float64 NeuralANM with residual-scale-matched GMM.
+
+        Edges already active in Stage 2 inherit their jointly learned MLP and
+        linear-skip weights; any edge newly oriented during Stage 3 keeps fresh
+        initialisation, and GMM scales are matched to initial residual std under
+        graph_star to prevent step-1 Adam variance spikes.
+        """
+        anm = NeuralANM(
+            d=self.d,
+            hidden=self.hidden,
+            n_components=self.k,
+            sigma_min=sigma_min,
+            seed=seed,
+            use_skip=True,
+        )
+        x_64 = torch.as_tensor(np.asarray(x_fit, dtype=np.float64), dtype=torch.float64)
+        g_64 = torch.as_tensor(np.asarray(graph_star, dtype=np.float64), dtype=torch.float64)
+        with torch.no_grad():
+            active = torch.as_tensor((w_stage2 > 0.05) & (graph_star > 0), dtype=torch.bool)
+            anm.mlp.w1.copy_(
+                torch.where(active.t().unsqueeze(-1), self.w1.detach().to(torch.float64), anm.mlp.w1)
+            )
+            anm.mlp.w_lin.copy_(
+                torch.where(active.t(), self.w_lin.detach().to(torch.float64), anm.mlp.w_lin)
+            )
+            anm.mlp.b1.copy_(self.b1.detach().to(torch.float64))
+            anm.mlp.w2.copy_(self.w2.detach().to(torch.float64))
+            anm.mlp.b2.copy_(self.b2.detach().to(torch.float64))
+            anm.gmm.raw_weight.copy_(self.raw_w.detach().to(torch.float64))
+            anm.gmm.raw_mean.copy_(self.raw_m.detach().to(torch.float64))
+
+            r0 = anm.residuals(x_64, g_64)
+            r_std = r0.std(dim=0, unbiased=False).clamp(min=0.05, max=2.0)
+            raw_s0 = torch.log(torch.expm1((r_std - sigma_min).clamp_min(1e-3)))
+            anm.gmm.raw_scale.copy_(raw_s0.unsqueeze(1).expand(-1, self.k))
+        return anm
 
 
 def gaussian_mle_nll_per_node(residuals: torch.Tensor) -> torch.Tensor:
@@ -257,10 +307,5 @@ def gaussian_mle_nll_per_node(residuals: torch.Tensor) -> torch.Tensor:
 
 
 def gaussian_mle_nll(x: torch.Tensor, graph: torch.Tensor, anm: NeuralANM) -> torch.Tensor:
-    """Gaussian MLE proxy for Eq.10, used by the ablation variant that replaces the GMM.
-
-    The residuals follow a single zero-mean Gaussian with variance estimated from
-    the sample, which is the standard linear-Gaussian assumption.
-    """
-    resid = anm.residuals(x, graph)
-    return gaussian_mle_nll_per_node(resid).sum()
+    """Scalar Gaussian MLE NLL summed over nodes."""
+    return gaussian_mle_nll_per_node(anm.residuals(x, graph)).sum()

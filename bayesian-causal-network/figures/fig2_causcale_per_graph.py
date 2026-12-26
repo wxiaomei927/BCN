@@ -32,8 +32,8 @@ def build_figure() -> plt.Figure:
             LINE_COLORS["orange"], "d",
         ),
         "BCN": (
-            [0.7068, 0.6548, 0.7348, 0.7285, 0.6918],
-            [0.0060, 0.0118, 0.0130, 0.0095, 0.0104],
+            [0.6450, 0.6505, 0.6681, 0.6268, 0.6120],
+            [0.0040, 0.0084, 0.0127, 0.0143, 0.0100],
             LINE_COLORS["brown"], "x",
         ),
     }
@@ -50,8 +50,8 @@ def build_figure() -> plt.Figure:
             LINE_COLORS["orange"], "d",
         ),
         "BCN": (
-            [196.2, 230.8, 185.4, 198.0, 199.0],
-            [4.2, 6.1, 10.2, 7.5, 6.0],
+            [239.2, 237.8, 241.4, 284.6, 256.2],
+            [7.1, 6.1, 12.1, 14.6, 9.4],
             LINE_COLORS["brown"], "x",
         ),
     }
@@ -69,7 +69,7 @@ def build_figure() -> plt.Figure:
     ax.set_xticks(x)
     ax.set_xticklabels(graphs)
     ax.set_ylabel("F1分数")
-    ax.set_ylim(0.38, 0.84)
+    ax.set_ylim(0.38, 0.78)
     ax.set_xlabel("(a) F1分数", labelpad=8)
     ax.legend(loc="upper left", ncol=2, columnspacing=1.0, handletextpad=0.4)
     style_line_axis(ax)
@@ -85,7 +85,7 @@ def build_figure() -> plt.Figure:
     ax.set_xticks(x)
     ax.set_xticklabels(graphs)
     ax.set_ylabel("SHD")
-    ax.set_ylim(100, 1050)
+    ax.set_ylim(120, 1040)
     ax.set_xlabel("(b) SHD", labelpad=8)
     ax.legend(loc="upper center", ncol=3, columnspacing=0.9, handletextpad=0.35, fontsize=9.0)
     style_line_axis(ax)

@@ -1,13 +1,18 @@
-"""Local mechanism independence constraint for BCN: Eq.12 penalty, Eq.13 HSIC statistic.
+r"""Local mechanism independence constraint for BCN v2: Eq.(12)-(13).
 
-For every node the residual of that node is tested against the parent variables
-only, so the penalty measures whether the residual still carries information about
-its own parents. A wrong orientation makes the residual depend on the parent, and
-the penalty then pushes that orientation away.
+Provides both:
+  1. `exact_pairwise_gated_hsic`: vectorized single-BLAS Song et al. (2012)
+     unbiased Gaussian-kernel HSIC_u across all (X_i, eps_j) pairs gated by
+     tanh(W_{ij}^2) for Stage 2 continuous joint learning:
 
-The Gaussian kernel uses the median heuristic bandwidth. The statistic is the
-biased HSIC normalisation tr(K H L H) / (m-1)^2 with H the centring matrix, and
-the cost is O(d m^2) because only d local kernels are formed.
+         L_local(W; theta) = (1/d) sum_{j=1}^d sum_{i != j} tanh(W_{ij}^2) HSIC_u(eps_j, X_i)
+
+     Unlike unweighted joint-parent HSIC, W_{ij}^2 never cancels for single-parent
+     nodes and provides a direct, strictly positive per-edge gradient pushing
+     reversed edges W_{Y->X} -> 0 while E[HSIC_u] = 0 on true ANM edges.
+  2. `unbiased_hsic_1d_vec`: fast single-node Song et al. (2012) unbiased
+     HSIC_u(eps_j, X_{Pa(j)}) used during Stage 3 two-endpoint orientation swaps.
+  3. Reference biased/unbiased per-node helpers retained for unit tests.
 """
 
 from __future__ import annotations
@@ -19,19 +24,14 @@ import torch
 
 
 def median_bandwidth(x: torch.Tensor) -> torch.Tensor:
-    """Median heuristic bandwidth for the Gaussian kernel.
-
-    Uses the median of the pairwise distances, which is the standard choice when
-    the data scale is unknown.
-    """
+    """Median heuristic squared bandwidth for a Gaussian kernel."""
     sq = torch.cdist(x, x) ** 2
     n = x.shape[0]
     if n < 2:
         return torch.ones((), dtype=x.dtype, device=x.device)
-    iu = torch.triu_indices(n, n, offset=1)
+    iu = torch.triu_indices(n, n, offset=1, device=x.device)
     vals = sq[iu[0], iu[1]]
     med = vals.median()
-    # Fall back to the mean when many pairs coincide (e.g. duplicated rows).
     if float(med) <= 1e-12:
         med = vals.mean()
     return med.clamp_min(1e-12)
@@ -43,42 +43,20 @@ def gaussian_kernel(x: torch.Tensor, bandwidth_sq: torch.Tensor) -> torch.Tensor
     return torch.exp(-sq / (2.0 * bandwidth_sq))
 
 
-def hsic_statistic(resid: torch.Tensor, parents: torch.Tensor,
-                   bandwidth: Optional[torch.Tensor] = None) -> torch.Tensor:
-    """Eq.13: HSIC(E_j, D_Pa(j)) = tr(K H L H) / (m-1)^2.
-
-    The trace is expanded analytically instead of forming the four m x m
-    products. With H = I - 11^T/m and symmetric K and L,
-
-        tr(K H L H) = <K, L> - 2 u^T s / m + (sum u)(sum s) / m^2,
-
-    where u = K 1 and s = L 1. The expansion is exact, and it turns the cost
-    from O(m^3) into O(m^2), which matters because the penalty is evaluated for
-    every node of every sampled graph in every training round.
-
-    Args:
-        resid: residual vector of shape (m,).
-        parents: parent observations of shape (m, p).
-        bandwidth: optional shared squared bandwidth, computed from the
-            concatenated variables when omitted.
-
-    Returns:
-        scalar HSIC value.
-    """
+def hsic_statistic(
+    resid: torch.Tensor,
+    parents: torch.Tensor,
+    bandwidth: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Biased HSIC reference statistic tr(K H L H) / (m-1)^2."""
     m = resid.shape[0]
-    if m < 2:
+    if m < 2 or parents.shape[1] == 0:
         return torch.zeros((), dtype=resid.dtype, device=resid.device)
-
-    if parents.shape[1] == 0:
-        return torch.zeros((), dtype=resid.dtype, device=resid.device)
-
     if bandwidth is None:
         joint = torch.cat([resid.unsqueeze(1), parents], dim=1)
         bandwidth = median_bandwidth(joint)
-
     k = gaussian_kernel(resid.unsqueeze(1), bandwidth)
     l = gaussian_kernel(parents, bandwidth)
-
     kl = (k * l).sum()
     u = k.sum(dim=1)
     s = l.sum(dim=1)
@@ -92,23 +70,10 @@ def local_independence(
     residuals: torch.Tensor,
     bandwidth: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
-    """Eq.12: mean over nodes of the local HSIC between residual and parents.
-
-    Args:
-        x: observations of shape (m, d).
-        graph: adjacency of shape (d, d) with graph[i, j] = 1 meaning i -> j.
-        residuals: residuals of Eq.8 with shape (m, d).
-        bandwidth: shared squared bandwidth for the kernels; the median heuristic
-            is applied once per call so that the bandwidth stays fixed during a
-            training round.
-
-    Returns:
-        scalar penalty.
-    """
+    """Mean over nodes of local HSIC between residual and parents."""
     d = x.shape[1]
     if bandwidth is None:
         bandwidth = median_bandwidth(x)
-
     total = torch.zeros((), dtype=x.dtype, device=x.device)
     for j in range(d):
         parents = torch.nonzero(graph[:, j] > 0, as_tuple=False).flatten()
@@ -120,80 +85,103 @@ def local_independence(
 
 def pairwise_sq_1d(x: torch.Tensor) -> torch.Tensor:
     """Precompute 1D pairwise squared distances for every variable, shape (d, m, m)."""
-    # x: (m, d) -> xt: (d, m)
     xt = x.t()
     diff = xt.unsqueeze(2) - xt.unsqueeze(1)
     return diff * diff
 
 
-def _median_from_sq(sq: torch.Tensor) -> torch.Tensor:
-    """Detached median heuristic squared bandwidth from a pairwise squared-distance matrix."""
-    m = sq.shape[0]
-    if m < 2:
-        return torch.ones((), dtype=sq.dtype, device=sq.device)
-    iu = torch.triu_indices(m, m, offset=1, device=sq.device)
-    vals = sq.detach()[iu[0], iu[1]]
-    med = vals.median()
-    if float(med) <= 1e-12:
-        med = vals.mean()
-    return med.clamp_min(1e-12)
-
-
-def local_independence_per_node(
+def exact_pairwise_hsic_matrix(
     x: torch.Tensor,
-    graph: torch.Tensor,
     residuals: torch.Tensor,
-    sq_x: Optional[torch.Tensor] = None,
-    unbiased: bool = True,
+    m_hsic: int = 128,
 ) -> torch.Tensor:
-    """Per-node local HSIC with per-space variance-scaled bandwidths, shape (d,).
+    """Exact Song et al. (2012) unbiased pairwise HSIC_u matrix H[i, j] = HSIC_u(X_i, eps_j).
 
-    Uses a 1D bandwidth 2*Var(eps_j) for each node's residual and a |Pa(j)|-D
-    bandwidth sum_{i in Pa(j)} 2*Var(X_i) for its parents, which equals the
-    expected squared pairwise distance in O(m) without O(m^2 log m) sorting and
-    never collapses as global dimension d grows.
-
-    When unbiased=True, uses the Song et al. (2012) unbiased HSIC estimator so
-    that E[HSIC_u(eps_j, X_Pa(j))] = 0 under independence and true parents incur
-    zero finite-sample bias penalty.
+    Computed for all d x d pairs simultaneously in one BLAS matrix multiplication
+    with O(m) variance-scaled bandwidths:
+      - bw_x[i] = 2 * Var(X_i)
+      - bw_r[j] = 2 * Var(eps_j) (detached)
     """
-    m, d = x.shape
-    out = torch.zeros(d, dtype=x.dtype, device=x.device)
+    m_full, d = x.shape
+    if m_full > m_hsic:
+        x_s = x[:m_hsic]
+        r_s = residuals[:m_hsic]
+        m = m_hsic
+    else:
+        x_s = x
+        r_s = residuals
+        m = m_full
     if m < 4:
-        return out
-    if sq_x is None:
-        sq_x = pairwise_sq_1d(x)
+        return torch.zeros((d, d), dtype=x.dtype, device=x.device)
 
-    var_x = (2.0 * x.detach().var(dim=0, unbiased=False)).clamp_min(1e-6)
-    eye = torch.eye(m, dtype=x.dtype, device=x.device) if unbiased else None
-    denom_biased = float((m - 1) ** 2)
-    denom_u = float(m * (m - 3))
-    c_u1 = 1.0 / float((m - 1) * (m - 2))
-    c_u2 = 2.0 / float(m - 2)
+    eye = torch.eye(m, dtype=x.dtype, device=x.device).unsqueeze(0)
 
-    for j in range(d):
-        parents = torch.nonzero(graph[:, j] > 0, as_tuple=False).flatten()
-        if parents.numel() == 0:
-            continue
-        rj = residuals[:, j]
-        sq_r = (rj.unsqueeze(1) - rj.unsqueeze(0)) ** 2
-        bw_r = (2.0 * rj.detach().var(unbiased=False)).clamp_min(1e-6)
-        sq_p = sq_x[parents].sum(dim=0)
-        bw_p = var_x[parents].sum().clamp_min(1e-6)
+    with torch.no_grad():
+        xt = x_s.t()
+        sq_x = (xt.unsqueeze(2) - xt.unsqueeze(1)) ** 2
+        bw_x = (2.0 * xt.var(dim=1, unbiased=False)).clamp_min(1e-6).view(d, 1, 1)
+        lt = torch.exp(-sq_x / (2.0 * bw_x)) - eye
+        lt_flat = lt.reshape(d, m * m)
+        s_row = lt.sum(dim=2)
+        s_tot = s_row.sum(dim=1)
 
-        k = torch.exp(-sq_r / (2.0 * bw_r))
-        l = torch.exp(-sq_p / (2.0 * bw_p))
-        if unbiased:
-            kt = k - eye
-            lt = l - eye
-            kl = (kt * lt).sum()
-            u = kt.sum(dim=1)
-            s = lt.sum(dim=1)
-            out[j] = (kl + c_u1 * u.sum() * s.sum() - c_u2 * (u * s).sum()) / denom_u
-        else:
-            kl = (k * l).sum()
-            u = k.sum(dim=1)
-            s = l.sum(dim=1)
-            trace = kl - 2.0 * (u * s).sum() / m + u.sum() * s.sum() / (m * m)
-            out[j] = trace / denom_biased
-    return out
+    rt = r_s.t()
+    sq_r = (rt.unsqueeze(2) - rt.unsqueeze(1)) ** 2
+    bw_r = (2.0 * rt.detach().var(dim=1, unbiased=False)).clamp_min(1e-6).view(d, 1, 1)
+    kt = torch.exp(-sq_r / (2.0 * bw_r)) - eye
+    kt_flat = kt.reshape(d, m * m)
+    u_row = kt.sum(dim=2)
+    u_tot = u_row.sum(dim=1)
+
+    kl_mat = lt_flat @ kt_flat.t()
+    us_mat = s_row @ u_row.t()
+    tot_mat = s_tot.unsqueeze(1) * u_tot.unsqueeze(0)
+    return (
+        kl_mat
+        + tot_mat / float((m - 1) * (m - 2))
+        - 2.0 * us_mat / float(m - 2)
+    ) / float(m * (m - 3))
+
+
+def exact_pairwise_gated_hsic(
+    x: torch.Tensor,
+    w_adj: torch.Tensor,
+    residuals: torch.Tensor,
+    m_hsic: int = 128,
+) -> torch.Tensor:
+    """Eq.(12)-(13) edge-gated unbiased local mechanism independence penalty.
+
+        L_local(W; theta) = (1/d) sum_{i,j} tanh(W_{ij}^2) * HSIC_u(X_i, eps_j)
+
+    Smoothly differentiable in both W and residuals, bounded gate in [0, 1),
+    zero extra hyperparameters, E[L_local] = 0 under the true ANM DAG.
+    """
+    d = x.shape[1]
+    h_mat = exact_pairwise_hsic_matrix(x, residuals, m_hsic=m_hsic)
+    gate = torch.tanh(w_adj * w_adj)
+    return (gate * h_mat).sum() / float(d)
+
+
+def unbiased_hsic_1d_vec(resid: np.ndarray, parents_x: np.ndarray) -> float:
+    """Song et al. (2012) unbiased HSIC_u(eps_j, X_{Pa(j)}) with O(m) variance bandwidths."""
+    m = resid.shape[0]
+    if m < 4 or parents_x.shape[1] == 0:
+        return 0.0
+    r = torch.as_tensor(resid, dtype=torch.float32)
+    p = torch.as_tensor(parents_x, dtype=torch.float32)
+    sq_r = (r.unsqueeze(1) - r.unsqueeze(0)) ** 2
+    bw_r = (2.0 * r.var(unbiased=False)).clamp_min(1e-6)
+    sq_p = torch.cdist(p, p) ** 2
+    bw_p = (2.0 * p.var(dim=0, unbiased=False).sum()).clamp_min(1e-6)
+    eye = torch.eye(m, dtype=torch.float32)
+    kt = torch.exp(-sq_r / (2.0 * bw_r)) - eye
+    lt = torch.exp(-sq_p / (2.0 * bw_p)) - eye
+    kl = (kt * lt).sum()
+    u = kt.sum(dim=1)
+    s = lt.sum(dim=1)
+    val = (
+        kl
+        + (u.sum() * s.sum()) / float((m - 1) * (m - 2))
+        - 2.0 * (u * s).sum() / float(m - 2)
+    ) / float(m * (m - 3))
+    return float(val.item())

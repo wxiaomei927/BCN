@@ -14,10 +14,10 @@ def build_figure() -> plt.Figure:
 
     datasets = ["LightTunnel", "ECOLI70", "CauScale-NL"]
     stages = [
-        ("预筛选", [19.8, 36.3, 74.3], ["5.8%", "3.6%", "2.7%"], BAR_COLORS["red"]),
-        ("联合优化", [252.6, 848.2, 2304.5], ["73.9%", "84.6%", "82.9%"], BAR_COLORS["blue"]),
-        ("校准精修", [69.3, 117.9, 399.7], ["20.3%", "11.8%", "14.4%"], BAR_COLORS["green"]),
-        ("总时间", [341.7, 1002.4, 2778.6], ["", "", ""], BAR_COLORS["purple"]),
+        ("预筛选", [2.3, 2.4, 3.4], ["7.7%", "4.3%", "1.2%"], BAR_COLORS["red"]),
+        ("联合优化", [5.2, 8.6, 15.7], ["17.9%", "15.2%", "5.8%"], BAR_COLORS["blue"]),
+        ("校准精修", [21.8, 45.6, 251.6], ["74.4%", "80.6%", "93.0%"], BAR_COLORS["green"]),
+        ("总时间", [29.3, 56.6, 270.6], ["", "", ""], BAR_COLORS["purple"]),
     ]
 
     x = np.arange(len(datasets))
@@ -35,13 +35,13 @@ def build_figure() -> plt.Figure:
             txt = f"{v:.1f}\n({pct})" if pct else f"{v:.1f}"
             ax.text(
                 bar.get_x() + bar.get_width() / 2.0,
-                v * 1.12,
+                v * 1.13,
                 txt,
                 ha="center", va="bottom", fontsize=7.8, color="#000000",
             )
 
     ax.set_yscale("log")
-    ax.set_ylim(5.0, 1.5e4)
+    ax.set_ylim(1.0, 1.4e3)
     ax.set_xticks(x)
     ax.set_xticklabels(datasets)
     ax.set_ylabel("运行时间 (s)")

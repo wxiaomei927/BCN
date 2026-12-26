@@ -40,17 +40,13 @@ RESULTS = os.path.join(ROOT, "results")
 PYTHON = env_python("lges")
 WORKER = os.path.join(HERE, "_worker_bcn.py")
 
-# Each variant is expressed by the configuration overrides it needs.
+# Clean 5-group single-module ablation (full model + 4 single-component removals).
 VARIANTS = {
     "BCN": [],
-    "BCN-ns": ["lam_s=0"],
-    "BCN-nh": ["lam_c=0"],
-    "BCN-nsnh": ["lam_s=0", "lam_c=0"],
     "BCN-np": ["use_screening=0"],
     "BCN-Gauss": ["use_gmm=0"],
-    "BCN-nRLOO": ["use_rloo=0"],
+    "BCN-nRefine": ["use_refine=0"],
     "BCN-2st": ["two_stage=1"],
-    "BCN-nPrune": ["calib_prune_tstat=0"],
 }
 
 FIELDS = [

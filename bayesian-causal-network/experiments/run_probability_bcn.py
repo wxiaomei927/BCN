@@ -137,8 +137,8 @@ def run_dataset(
 
         cfg = build_config(kv_overrides, seed=seed)
         t0 = time.time()
-        print(f"  [{dataset}] training BCN seed={seed} (steps={cfg.steps}, "
-              f"n_restarts={cfg.n_restarts}) on 80% split ({x_fit.shape[0]} rows)...",
+        print(f"  [{dataset}] training BCN seed={seed} (lam_s={cfg.lam_s}, "
+              f"lam_c={cfg.lam_c}, t_prune={cfg.t_prune}) on 80% split ({x_fit.shape[0]} rows)...",
               flush=True)
         model = train(x_fit, cfg)
         train_sec = time.time() - t0
