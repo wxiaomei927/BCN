@@ -2,12 +2,14 @@
   "status": "ok",
   "graph_type": "dag",
   "nll": 274.4368831320999,
+  "test_rmse": 0.8167109007332426,
   "residual_tc": 17.430912523072877,
   "n_edges_est": 1186,
   "dataset": "causcale_nl_2",
   "seed": 0,
   "use_gmm": false,
-  "train_runtime": 96.514,
+  "tag": "BCN-nGR",
+  "train_runtime": 99.264,
   "config": {
     "lam_g": 0.01,
     "gamma": 0.003,
@@ -27,6 +29,5 @@
     "use_gmm": false,
     "use_refine": false,
     "two_stage": false
-  },
-  "tag": "BCN-nGR"
+  }
 }

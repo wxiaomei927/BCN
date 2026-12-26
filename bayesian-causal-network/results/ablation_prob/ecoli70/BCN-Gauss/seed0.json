@@ -2,12 +2,14 @@
   "status": "ok",
   "graph_type": "dag",
   "nll": 16.719134069833743,
+  "test_rmse": 0.5443315649782424,
   "residual_tc": 4.8475407009363325,
   "n_edges_est": 130,
   "dataset": "ecoli70",
   "seed": 0,
   "use_gmm": false,
-  "train_runtime": 55.76,
+  "tag": "BCN-Gauss",
+  "train_runtime": 87.454,
   "config": {
     "lam_g": 0.01,
     "gamma": 0.003,
@@ -27,6 +29,5 @@
     "use_gmm": false,
     "use_refine": true,
     "two_stage": false
-  },
-  "tag": "BCN-Gauss"
+  }
 }

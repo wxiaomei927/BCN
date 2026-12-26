@@ -6,5 +6,6 @@
   "n_edges_est": 438,
   "seed": 0,
   "graph": "causcale_nl_1_bcn_graph.npy",
-  "train_runtime": 432.828
+  "train_runtime": 432.828,
+  "test_rmse": 0.6845762041214809
 }

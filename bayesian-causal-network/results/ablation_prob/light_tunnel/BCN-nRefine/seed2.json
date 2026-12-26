@@ -2,12 +2,14 @@
   "status": "ok",
   "graph_type": "dag",
   "nll": 11.862216337594546,
+  "test_rmse": 0.7351013996991655,
   "residual_tc": 1.386129458846011,
   "n_edges_est": 88,
   "dataset": "light_tunnel",
   "seed": 2,
   "use_gmm": true,
-  "train_runtime": 26.287,
+  "tag": "BCN-nRefine",
+  "train_runtime": 26.955,
   "config": {
     "lam_g": 0.01,
     "gamma": 0.003,
@@ -27,6 +29,5 @@
     "use_gmm": true,
     "use_refine": false,
     "two_stage": false
-  },
-  "tag": "BCN-nRefine"
+  }
 }

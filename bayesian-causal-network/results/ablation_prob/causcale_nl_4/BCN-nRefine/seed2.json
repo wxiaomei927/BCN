@@ -2,12 +2,14 @@
   "status": "ok",
   "graph_type": "dag",
   "nll": 140.27486023552552,
+  "test_rmse": 0.7539674441833851,
   "residual_tc": 20.340471487597203,
   "n_edges_est": 1442,
   "dataset": "causcale_nl_4",
   "seed": 2,
   "use_gmm": true,
-  "train_runtime": 67.893,
+  "tag": "BCN-nRefine",
+  "train_runtime": 113.915,
   "config": {
     "lam_g": 0.01,
     "gamma": 0.003,
@@ -27,6 +29,5 @@
     "use_gmm": true,
     "use_refine": false,
     "two_stage": false
-  },
-  "tag": "BCN-nRefine"
+  }
 }

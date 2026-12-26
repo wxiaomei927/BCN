@@ -2,12 +2,14 @@
   "status": "ok",
   "graph_type": "dag",
   "nll": 84.97807636914222,
+  "test_rmse": 0.7326961428144635,
   "residual_tc": 21.787476912772515,
   "n_edges_est": 404,
   "dataset": "causcale_nl_2",
   "seed": 4,
   "use_gmm": false,
-  "train_runtime": 229.987,
+  "tag": "BCN-Gauss",
+  "train_runtime": 564.877,
   "config": {
     "lam_g": 0.01,
     "gamma": 0.003,
@@ -27,6 +29,5 @@
     "use_gmm": false,
     "use_refine": true,
     "two_stage": false
-  },
-  "tag": "BCN-Gauss"
+  }
 }
