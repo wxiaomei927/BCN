@@ -50,11 +50,8 @@ DATASET_GROUPS = [
 ]
 
 SWEEPS: List[Tuple[str, str, List[Any], Any]] = [
-    ("lam_g", r"$\lambda_g$", [0.002, 0.005, 0.01, 0.03, 0.05], 0.01),
     ("gamma", r"$\gamma$", [0.001, 0.003, 0.01, 0.03, 0.05], 0.003),
     ("n_components", r"$K$", [1, 2, 3, 4, 5], 3),
-    ("lam_s", r"$\lambda_s$", [0.0, 0.003, 0.01, 0.03, 0.05], 0.01),
-    ("lam_c", r"$\lambda_c$", [0.0, 0.02, 0.05, 0.10, 0.20], 0.05),
     ("t_prune", r"$t_{\mathrm{prune}}$", [0.0, 1.5, 2.0, 2.5, 3.0], 2.0),
 ]
 
@@ -183,37 +180,35 @@ def main() -> None:
             print(f"[OK] fig3_{ds_key}_{param}: " + ", ".join(f"{_val_label(v)}={m:.3f}" for v, m in zip(values, means)))
 
         if ds_ok:
-            # 2x3 compact overview per dataset
-            fig, axes = plt.subplots(2, 3, figsize=(11.8, 5.8))
+            # 1x3 compact row overview per dataset
+            fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.15))
             for idx, (param, xlabel, values, def_val) in enumerate(SWEEPS):
-                ax = axes[idx // 3, idx % 3]
+                ax = axes[idx]
                 means, stds = completed[(ds_key, param)]
                 draw_panel(ax, values, def_val, means, stds, xlabel)
                 letter = chr(ord("a") + idx)
                 ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, pad=5)
-            fig.tight_layout(pad=0.8, w_pad=0.9, h_pad=1.0)
-            save_all(fig, f"fig3_{ds_key}_all6")
+            fig.tight_layout(pad=0.8, w_pad=0.9)
+            save_all(fig, f"fig3_{ds_key}_1x3")
             plt.close(fig)
-            print(f"[OK] Saved dataset overview: fig3_{ds_key}_all6.png")
+            print(f"[OK] Saved dataset row: fig3_{ds_key}_1x3.png")
 
-    # Full 3x6 combined figure if all 3 datasets are complete
+    # Full 3x3 combined figure if all 3 datasets are complete
     if len(completed) == len(DATASET_GROUPS) * len(SWEEPS):
-        fig, axes = plt.subplots(3, 6, figsize=(21.0, 8.6))
+        fig, axes = plt.subplots(3, 3, figsize=(12.2, 9.2))
         sub_idx = 0
         for r, (ds_key, ds_title, _) in enumerate(DATASET_GROUPS):
             for c, (param, xlabel, values, def_val) in enumerate(SWEEPS):
                 ax = axes[r, c]
                 means, stds = completed[(ds_key, param)]
                 draw_panel(ax, values, def_val, means, stds, xlabel)
-                if c > 0:
-                    ax.set_ylabel("")
                 letter = chr(ord("a") + sub_idx)
-                ax.set_title(f"({letter}) {ds_title}", fontsize=11.5, pad=4)
+                ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, pad=5)
                 sub_idx += 1
-        fig.tight_layout(pad=0.7, w_pad=0.65, h_pad=0.9)
-        save_all(fig, "fig3_all_3x6")
+        fig.tight_layout(pad=0.8, w_pad=0.9, h_pad=1.0)
+        save_all(fig, "fig3_all_3x3")
         plt.close(fig)
-        print("[OK] Saved full 3x6 figure: fig3_all_3x6.png")
+        print("[OK] Saved full 3x3 figure: fig3_all_3x3.png")
 
 
 if __name__ == "__main__":

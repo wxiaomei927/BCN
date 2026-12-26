@@ -655,9 +655,14 @@ def _write_sensitivity_summary(mode: str) -> None:
     _log(f"Updated {out_file}")
 
 
-def run_phase3_sensitivity_structure(workers: int, threads: int) -> None:
-    """Phase 3: Fig 3 structure sensitivity across ALL 6 hyperparameters x ALL 3 datasets."""
-    _log("=== PHASE 3: Fig 3 ALL-6-hyperparameter STRUCTURE sensitivity (3 datasets) ===")
+def run_phase3_sensitivity_structure(
+    workers: int, threads: int, param_filter: Optional[set] = None
+) -> None:
+    """Phase 3: Fig 3 structure sensitivity across selected hyperparameters x ALL 3 datasets."""
+    active_sweeps = [
+        (p, vals) for p, vals in SWEEPS if param_filter is None or p in param_filter
+    ]
+    _log(f"=== PHASE 3: Fig 3 STRUCTURE sensitivity ({[p for p, _ in active_sweeps]}) ===")
     defaults = _load_tuned_defaults()
 
     # Run dataset by dataset (light_tunnel -> ecoli70 -> causcale_nl_1..5) so fast datasets finish early
@@ -670,7 +675,7 @@ def run_phase3_sensitivity_structure(workers: int, threads: int) -> None:
         tasks: List[Tuple[Any, Dict[str, Any]]] = []
         reused = 0
         for ds in ds_list:
-            for param, values in SWEEPS:
+            for param, values in active_sweeps:
                 for val in values:
                     vtag = _val_tag(val)
                     is_default = float(defaults.get(param, -999)) == float(val)
@@ -771,10 +776,17 @@ def main() -> None:
                         help="PyTorch CPU threads per worker process in parallel phases")
     parser.add_argument("--phases", default="1,2,3,4",
                         help="comma-separated phases to execute (1,2,3,4)")
+    parser.add_argument("--params", default="",
+                        help="optional comma-separated hyperparameter subset for Phase 3 (default: all)")
     args = parser.parse_args()
 
     phases = {int(p.strip()) for p in args.phases.split(",") if p.strip()}
-    _log(f"Starting run_paper_final_all.py | phases={sorted(phases)} workers={args.workers} threads={args.threads}")
+    param_filter = (
+        {p.strip() for p in args.params.split(",") if p.strip()}
+        if args.params.strip()
+        else None
+    )
+    _log(f"Starting run_paper_final_all.py | phases={sorted(phases)} params={sorted(param_filter) if param_filter else 'all'} workers={args.workers} threads={args.threads}")
 
     t_all = time.perf_counter()
     if 1 in phases:
@@ -782,7 +794,7 @@ def main() -> None:
     if 2 in phases:
         run_phase2_probability(workers=args.workers, threads=args.threads)
     if 3 in phases:
-        run_phase3_sensitivity_structure(workers=args.workers, threads=args.threads)
+        run_phase3_sensitivity_structure(workers=args.workers, threads=args.threads, param_filter=param_filter)
     if 4 in phases:
         run_phase4_sensitivity_prob(workers=args.workers, threads=args.threads)
 
