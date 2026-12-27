@@ -137,7 +137,7 @@ def draw_panel(
     )
     ax.set_xticks(x)
     ax.set_xticklabels([_val_label(v) for v in values], fontfamily=FONT_FAMILY)
-    ax.set_xlabel(xlabel, fontfamily=FONT_FAMILY)
+    ax.set_xlabel(xlabel, fontfamily=FONT_FAMILY, labelpad=3)
     ax.set_ylabel("F1")
 
     lo = min(m - s for m, s in zip(means, stds))
@@ -180,22 +180,24 @@ def main() -> None:
             print(f"[OK] fig3_{ds_key}_{param}: " + ", ".join(f"{_val_label(v)}={m:.3f}" for v, m in zip(values, means)))
 
         if ds_ok:
-            # 1x3 compact row overview per dataset
-            fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.15))
+            # 1x3 compact row overview per dataset (matching line_subplot_normal_wxr.py y=-0.35)
+            fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.25))
             for idx, (param, xlabel, values, def_val) in enumerate(SWEEPS):
                 ax = axes[idx]
                 means, stds = completed[(ds_key, param)]
                 draw_panel(ax, values, def_val, means, stds, xlabel)
                 letter = chr(ord("a") + idx)
-                ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, pad=5)
-            fig.tight_layout(pad=0.8, w_pad=0.9)
+                ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, fontfamily=FONT_FAMILY, y=-0.35)
+            fig.tight_layout(pad=0.6, w_pad=1.0)
+            fig.subplots_adjust(bottom=0.26)
             save_all(fig, f"fig3_{ds_key}_1x3")
             plt.close(fig)
             print(f"[OK] Saved dataset row: fig3_{ds_key}_1x3.png")
 
-    # Full 3x3 combined figure if all 3 datasets are complete
+    # Full 3x3 combined figure & per-parameter 1x3 strips if all 3 datasets are complete
     if len(completed) == len(DATASET_GROUPS) * len(SWEEPS):
-        fig, axes = plt.subplots(3, 3, figsize=(12.2, 9.2))
+        # 1) Combined 3x3 figure (matching line_subplot_normal_wxr.py y=-0.35, hspace=0.45)
+        fig, axes = plt.subplots(3, 3, figsize=(12.2, 9.6))
         sub_idx = 0
         for r, (ds_key, ds_title, _) in enumerate(DATASET_GROUPS):
             for c, (param, xlabel, values, def_val) in enumerate(SWEEPS):
@@ -203,12 +205,28 @@ def main() -> None:
                 means, stds = completed[(ds_key, param)]
                 draw_panel(ax, values, def_val, means, stds, xlabel)
                 letter = chr(ord("a") + sub_idx)
-                ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, pad=5)
+                ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, fontfamily=FONT_FAMILY, y=-0.35)
                 sub_idx += 1
-        fig.tight_layout(pad=0.8, w_pad=0.9, h_pad=1.0)
+        fig.tight_layout(pad=0.6, w_pad=1.0)
+        fig.subplots_adjust(bottom=0.09, hspace=0.45)
         save_all(fig, "fig3_all_3x3")
         plt.close(fig)
         print("[OK] Saved full 3x3 figure: fig3_all_3x3.png")
+
+        # 2) Per-parameter 1x3 strips (LightTunnel / ECOLI70 / CauScale side by side)
+        for param, xlabel, values, def_val in SWEEPS:
+            fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.25))
+            for idx, (ds_key, ds_title, _) in enumerate(DATASET_GROUPS):
+                ax = axes[idx]
+                means, stds = completed[(ds_key, param)]
+                draw_panel(ax, values, def_val, means, stds, xlabel)
+                letter = chr(ord("a") + idx)
+                ax.set_title(f"({letter}) {ds_title}", fontsize=12.5, fontfamily=FONT_FAMILY, y=-0.35)
+            fig.tight_layout(pad=0.6, w_pad=1.0)
+            fig.subplots_adjust(bottom=0.26)
+            save_all(fig, f"fig3_param_{param}_1x3")
+            plt.close(fig)
+            print(f"[OK] Saved parameter row: fig3_param_{param}_1x3.png")
 
 
 if __name__ == "__main__":
