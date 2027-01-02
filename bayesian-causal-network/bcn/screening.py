@@ -114,7 +114,7 @@ def compute_oof_delta_r2(
 def screen(
     x: np.ndarray,
     lam_g: float = 0.01,
-    gamma: float = 0.003,
+    gamma: float = 0.01,
     hidden: int = 32,
     steps: int = 250,
     lr: float = 0.02,

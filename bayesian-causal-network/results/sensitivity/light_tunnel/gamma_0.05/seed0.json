@@ -1,8 +1,9 @@
 {
+  "scheme": "B_wthr005_order",
   "status": "ok",
   "dataset": "light_tunnel",
   "seed": 0,
-  "runtime": 43.3778,
+  "runtime": 69.5619,
   "n_edges_est": 21.0,
   "n_edges_true": 39.0,
   "shd": 31.0,
@@ -16,11 +17,11 @@
   "reversed": 1,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 1.7988,
-    "joint": 7.9064,
-    "refinement": 22.1395,
-    "cpd_calib": 11.5331,
-    "calibration": 33.6726
+    "screening": 3.872,
+    "joint": 13.1224,
+    "refinement": 36.0183,
+    "cpd_calib": 16.549,
+    "calibration": 52.5673
   },
   "config": {
     "lam_g": 0.01,
@@ -30,7 +31,7 @@
     "lam_c": 0.05,
     "t_prune": 2.0,
     "hidden": 32,
-    "w_thr": 0.07,
+    "w_thr": 0.05,
     "calib_steps": 450,
     "lr_calib": 0.012,
     "seed": 0,

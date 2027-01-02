@@ -87,7 +87,7 @@ def is_acyclic(g: np.ndarray) -> bool:
     return visited == d
 
 
-def extract_strict_dag(w_mat: np.ndarray, thr: float = 0.07) -> np.ndarray:
+def extract_strict_dag(w_mat: np.ndarray, thr: float = 0.05) -> np.ndarray:
     """Extract a strictly acyclic binary DAG G_0 from continuous weights W.
 
     Candidate edges (i, j) with W[i, j] > thr are inserted in descending order

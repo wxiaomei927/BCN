@@ -21,7 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from .hsic import unbiased_hsic_1d_vec
-from .structure import has_directed_path
+from .structure import has_directed_path, is_acyclic
 
 
 def fit_1d_gmm_eb_em(
@@ -449,6 +449,127 @@ def eq14_acyclic_orient(
     )
 
 
+def _topo_order(g: np.ndarray) -> List[int]:
+    """Return a deterministic topological ordering of DAG g (Kahn's algorithm)."""
+    d = g.shape[0]
+    in_deg = (g > 0).sum(axis=0).astype(int)
+    q = [i for i in range(d) if in_deg[i] == 0]
+    order: List[int] = []
+    while q:
+        u = q.pop(0)
+        order.append(u)
+        for v in np.nonzero(g[u] > 0)[0]:
+            vi = int(v)
+            in_deg[vi] -= 1
+            if in_deg[vi] == 0:
+                q.append(vi)
+    return order
+
+
+def order_refine_skeleton(
+    g_in: np.ndarray,
+    evaluator: _CVCacheEvaluator,
+    lam_c: float = 0.05,
+    hsic_ref: float = 0.01,
+    margin_per_flip: float = 0.03,
+    max_affected: int = 8,
+    max_moves: int = 30,
+) -> np.ndarray:
+    """Refine DAG orientation via conservative skeleton-preserving topological moves.
+
+    Escapes cycle-locked multi-hop local optima (where single-edge reversals are
+    blocked by intermediate paths u -> w -> v) by evaluating local shifts of node v
+    immediately before parent u and node u immediately after child v in the current
+    topological order. Only moves whose Eq.(14) out-of-fold gain exceeds
+    margin_per_flip * n_flipped_edges are accepted; strict acyclicity (Theorem 1)
+    and the undirected skeleton are preserved at every step.
+    """
+    g = np.asarray(g_in, dtype=np.float64).copy()
+    d = evaluator.d
+    order = _topo_order(g)
+    if len(order) != d:
+        return g
+
+    for _ in range(max_moves):
+        pa_map: List[List[int]] = [
+            [int(i) for i in np.nonzero(g[:, node] > 0)[0]] for node in range(d)
+        ]
+        pos = {node: idx for idx, node in enumerate(order)}
+
+        cands = []
+        node_batches: Dict[int, List[List[int]]] = {}
+        seen_moves = set()
+
+        for idx in range(d):
+            v = order[idx]
+            parents = [u for u in order[:idx] if g[u, v] > 0]
+            for u in parents:
+                pos_u = pos[u]
+                # Candidate 1: move v immediately before u
+                if ("before", u, v) not in seen_moves:
+                    seen_moves.add(("before", u, v))
+                    flipped = [w for w in order[pos_u:idx] if g[w, v] > 0]
+                    n_fl = len(flipped)
+                    if 0 < n_fl and (1 + n_fl) <= max_affected:
+                        fl_set = set(flipped)
+                        changes = [(v, pa_map[v], [p for p in pa_map[v] if p not in fl_set])]
+                        for w in flipped:
+                            changes.append((w, pa_map[w], sorted(pa_map[w] + [v])))
+                        cand_order = order[:pos_u] + [v] + order[pos_u:idx] + order[idx + 1:]
+                        cands.append(("before", u, v, flipped, cand_order, changes, n_fl))
+                        for node, pa_cur, pa_new in changes:
+                            node_batches.setdefault(node, []).extend([pa_cur, pa_new])
+
+                # Candidate 2: move u immediately after v
+                if ("after", u, v) not in seen_moves:
+                    seen_moves.add(("after", u, v))
+                    flipped = [w for w in order[pos_u + 1:idx + 1] if g[u, w] > 0]
+                    n_fl = len(flipped)
+                    if 0 < n_fl and (1 + n_fl) <= max_affected:
+                        changes = [(u, pa_map[u], sorted(pa_map[u] + flipped))]
+                        for w in flipped:
+                            changes.append((w, pa_map[w], [p for p in pa_map[w] if p != u]))
+                        cand_order = order[:pos_u] + order[pos_u + 1:idx + 1] + [u] + order[idx + 1:]
+                        cands.append(("after", u, v, flipped, cand_order, changes, n_fl))
+                        for node, pa_cur, pa_new in changes:
+                            node_batches.setdefault(node, []).extend([pa_cur, pa_new])
+
+        for node, pls in node_batches.items():
+            evaluator.eval_batch(node, pls)
+
+        best_gain = 0.0
+        best_move = None
+        for move in cands:
+            kind, u, v, flipped, cand_order, changes, n_fl = move
+            cur_sc = 0.0
+            new_sc = 0.0
+            for node, pa_cur, pa_new in changes:
+                cur_sc += evaluator.node_eq14(node, pa_cur, lam_c, hsic_ref)
+                new_sc += evaluator.node_eq14(node, pa_new, lam_c, hsic_ref)
+            gain = cur_sc - new_sc
+            req = max(0.005, margin_per_flip * n_fl) if n_fl >= 2 else 0.005
+            if gain > req and gain > best_gain:
+                best_gain = gain
+                best_move = move
+
+        if best_move is None:
+            break
+
+        kind, u, v, flipped, cand_order, _, _ = best_move
+        if kind == "before":
+            for w in flipped:
+                g[w, v] = 0.0
+                g[v, w] = 1.0
+        else:
+            for w in flipped:
+                g[u, w] = 0.0
+                g[w, u] = 1.0
+        order = cand_order
+
+    assert is_acyclic(g)
+    return g
+
+
 def refine_dag_stage3(
     x: np.ndarray,
     g_init: np.ndarray,
@@ -461,7 +582,7 @@ def refine_dag_stage3(
     do_orient: bool = True,
     seed: int = 0,
 ) -> np.ndarray:
-    """Run unified Stage-3 consistency refinement (prune -> orient -> prune)."""
+    """Run unified Stage-3 consistency refinement (prune -> block/edge orient -> prune)."""
     if x.shape[0] < 2 * k_folds or (not do_prune and not do_orient):
         return np.asarray(g_init, dtype=np.float64).copy()
     ev = _CVCacheEvaluator(
@@ -472,6 +593,10 @@ def refine_dag_stage3(
     if do_prune and t_prune > 0.0:
         g = _backward_prune_with_eval(g, ev, t_prune)
     if do_orient:
+        g = order_refine_skeleton(
+            g, ev, lam_c=lam_c, hsic_ref=0.01, margin_per_flip=0.03,
+            max_affected=8, max_moves=30,
+        )
         g = _orient_swap_with_eval(g, ev, lam_c=lam_c, hsic_ref=0.01, margin=0.005, max_passes=2)
     if do_prune and t_prune > 0.0:
         g = _backward_prune_with_eval(g, ev, t_prune)

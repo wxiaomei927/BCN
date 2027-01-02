@@ -49,7 +49,7 @@ class BCNConfig:
 
     # --- Architectural & calibration defaults ---
     hidden: int = 32          # Neural ANM hidden width (matches shared CPD fitter)
-    w_thr: float = 0.07       # Initial DAG extraction weight threshold
+    w_thr: float = 0.05       # Initial DAG extraction weight threshold
     calib_steps: int = 450    # Stage-3 full-batch Eq.(10) calibration steps
     lr_calib: float = 0.012   # Stage-3 initial calibration learning rate
     seed: int = 0

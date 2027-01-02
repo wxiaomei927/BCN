@@ -1,8 +1,9 @@
 {
+  "scheme": "B_wthr005_order",
   "status": "ok",
   "dataset": "ecoli70",
   "seed": 1,
-  "runtime": 45.8884,
+  "runtime": 80.1553,
   "n_edges_est": 40.0,
   "n_edges_true": 70.0,
   "shd": 62.0,
@@ -16,11 +17,11 @@
   "reversed": 8,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 1.405,
-    "joint": 14.903,
-    "refinement": 22.9432,
-    "cpd_calib": 6.6369,
-    "calibration": 29.5801
+    "screening": 4.9362,
+    "joint": 31.3864,
+    "refinement": 24.5024,
+    "cpd_calib": 19.3273,
+    "calibration": 43.8297
   },
   "config": {
     "lam_g": 0.01,
@@ -30,7 +31,7 @@
     "lam_c": 0.05,
     "t_prune": 2.0,
     "hidden": 32,
-    "w_thr": 0.07,
+    "w_thr": 0.05,
     "calib_steps": 450,
     "lr_calib": 0.012,
     "seed": 1,
