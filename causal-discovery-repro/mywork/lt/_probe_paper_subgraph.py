@@ -4,9 +4,9 @@ _probe_paper_subgraph.py —— 论文 20 变量子图上五个方法的可行�
 背景：论文的因果发现任务 a1 用的是 20 个变量的子图（39 条边），
 我们的实验用 13 变量子图（26 条边），理由写的是「20 变量时 CAM 剪枝会失效」。
 这个理由之前是从 MAGIC-NIAB（44 节点）的实测外推的，**属于推断，未在本数据集上验证**。
-本脚本直接在论文的 20 变量子图上跑 LoSAM 与 LGES，验证该说法是否成立。
+本脚本直接在论文的 20 变量子图上跑 CauScale 与 LGES，验证该说法是否成立。
 
-用法（在 losam 环境跑）：
+用法（在 causcale 环境跑）：
     python _probe_paper_subgraph.py
 """
 
@@ -74,10 +74,10 @@ def main():
         print(f'  LGES(Cons)  SHD={r["shd"]:>4}  骨架错={r["shd_skel"]:>4}  方向错={r["dir_err"]:>4}  '
               f'边数={r["n_edges_est"]:>4}  P={r["prec"]:.4f}  R={r["rec"]:.4f}  F1={r["f1"]:.4f}  {el:.1f}s')
 
-        # LoSAM
+        # CauScale
         from sklearn.preprocessing import StandardScaler
         sys.path.insert(0, os.path.join(
-            REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
+            REPOS, 'causcale', 'src'))
         import parallel_aws_AS as P
         np.random.seed(42)
         Xs = StandardScaler().fit_transform(X)
@@ -86,7 +86,7 @@ def main():
         est = np.asarray(P.cam_prune_from_order(order, Xs))
         el = time.time() - t0
         r = evaluate.shd_and_prf(est, W)
-        print(f'  LoSAM       SHD={r["shd"]:>4}  骨架错={r["shd_skel"]:>4}  方向错={r["dir_err"]:>4}  '
+        print(f'  CauScale       SHD={r["shd"]:>4}  骨架错={r["shd_skel"]:>4}  方向错={r["dir_err"]:>4}  '
               f'边数={r["n_edges_est"]:>4}  P={r["prec"]:.4f}  R={r["rec"]:.4f}  F1={r["f1"]:.4f}  {el:.1f}s')
         print()
 

@@ -1,7 +1,7 @@
 """
 make_xlsx.py —— 把三个方法的 CSV 结果合并为一个 Excel（3 个 sheet）
 
-每个 sheet：LGES / LoSAM / SDCD
+每个 sheet：LGES / CauScale / SDCD
 表头用中文，末行为均值（用公式计算，非硬编码）。
 """
 
@@ -16,7 +16,7 @@ OUT = os.path.join(BASE, '因果发现三方法实验结果.xlsx')
 
 SHEETS = [
     ('LGES',  'lges.csv'),
-    ('LoSAM', 'losam.csv'),
+    ('CauScale', 'causcale.csv'),
     ('SDCD',  'sdcd.csv'),
 ]
 

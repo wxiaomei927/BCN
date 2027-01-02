@@ -2,7 +2,7 @@
 evaluate.py —— 统一评测模块
 
 面向 DAG 与 CPDAG 一类输出：LGES、SDCD 输出 d×d 邻接矩阵，
-LoSAM 输出拓扑序，须先经 CAM 剪枝转成邻接矩阵。
+LGES、CauScale、SDCD、Hybrid Top-Down 输出 d×d 邻接矩阵。
 
 骨架只看哪些节点对之间有边，方向单独评价。
 SHD = 骨架错边数 + 方向错边数，Precision / Recall / F1 只在骨架上计算。

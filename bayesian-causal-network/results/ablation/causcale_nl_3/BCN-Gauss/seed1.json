@@ -1,30 +1,29 @@
 {
-  "status": "ok",
   "dataset": "causcale_nl_3",
   "seed": 1,
-  "runtime": 116.3161,
-  "n_edges_est": 246.0,
-  "n_edges_true": 413.0,
-  "shd": 243.0,
-  "shd_skel": 225.0,
-  "dir_err": 18.0,
-  "prec": 0.8821,
-  "rec": 0.5254,
-  "f1": 0.6586,
-  "missing": 196,
-  "extra": 29,
-  "reversed": 15,
+  "runtime": 98.82852919999277,
+  "n_edges_est": 239,
+  "n_edges_true": 413,
+  "shd": 249,
+  "shd_skel": 234,
+  "dir_err": 15,
+  "prec": 0.8745,
+  "rec": 0.5061,
+  "f1": 0.6411,
+  "missing": 204,
+  "extra": 30,
+  "reversed": 12,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 1.8687,
-    "joint": 13.9558,
-    "refinement": 95.4971,
-    "cpd_calib": 4.9935,
-    "calibration": 100.4906
+    "screening": 1.6748,
+    "joint": 13.5866,
+    "refinement": 79.3647,
+    "cpd_calib": 4.2013,
+    "calibration": 83.566
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -42,5 +41,5 @@
     "use_refine": true,
     "two_stage": false
   },
-  "tag": "BCN-Gauss"
+  "status": "ok"
 }

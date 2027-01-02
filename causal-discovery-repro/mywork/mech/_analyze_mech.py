@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.join(HERE, 'results')
 
 METHODS = [('lges', 'LGES(Cons)'), ('lges_safe', 'LGES(Safe)'),
-           ('losam', 'LoSAM'), ('sdcd', 'SDCD'), ('dicola', 'DiCoLa'),
+           ('causcale', 'CauScale'), ('sdcd', 'SDCD'), ('dicola', 'DiCoLa'),
            ('hybrid', 'HybridTopDown')]
 CONFIGS = ['nl0', 'mix50', 'lin100']
 CONFIG_NAMES = {
@@ -46,7 +46,7 @@ def load(method, config, key):
         raise SystemExit(
             f'缺少结果文件：{path}\n'
             f'请先运行该方法，例如：\n'
-            f'  D:\\code\\envs\\losam\\Scripts\\python.exe '
+            f'  D:\\code\\envs\\causcale\\Scripts\\python.exe '
             f'D:\\code\\causal-discovery-repro\\mywork\\mech\\run_mech.py {method}')
     with open(path, encoding='utf-8') as f:
         rows = list(csv.DictReader(f))

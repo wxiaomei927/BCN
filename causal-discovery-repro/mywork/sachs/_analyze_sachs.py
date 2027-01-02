@@ -5,8 +5,8 @@ _analyze_sachs.py —— 汇总真实数据实验结果，生成 csv 与 Excel
 
 重复次数的设定：
   · LGES（两个变体）与 Hybrid Top-Down 确定性，只跑一次，标准差记 0。
-  · LoSAM、SDCD、DiCoLa 各跑 10 次，报均值 ± 标准差。
-    依据是实测LoSAM 的 TDLHD 含无种子随机调用，同一份数据连续 5 次
+  · CauScale、SDCD、DiCoLa 各跑 10 次，报均值 ± 标准差。
+    依据是实测随机局部搜索方法 含无种子随机调用，同一份数据连续 5 次
     得到 5 个不同拓扑序，召回率在 0.53~0.71 之间波动；
     SDCD 的网络初始化含随机性；DiCoLa 虽无显式随机调用，但用 set()
     存变量集合，其迭代顺序依赖 Python 哈希种子，跨进程结果不同，
@@ -18,7 +18,7 @@ _analyze_sachs.py —— 汇总真实数据实验结果，生成 csv 与 Excel
 用法：
     D:\\develop\\Anaconda\\python.exe _analyze_sachs.py
 
-注意：lges / losam / sdcd 三个虚拟环境都没装 openpyxl，
+注意：lges / causcale / sdcd 三个虚拟环境都没装 openpyxl，
 必须用Anaconda 或其他装了 openpyxl 的解释器跑，否则只会生成 csv。
 """
 
@@ -29,11 +29,11 @@ import json
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, 'results')
 
-METHOD_ORDER = ['lges', 'lges_safe', 'losam', 'sdcd', 'dicola', 'hybrid']
+METHOD_ORDER = ['lges', 'lges_safe', 'causcale', 'sdcd', 'dicola', 'hybrid']
 METHOD_LABEL = {
     'lges': 'LGES (ConservativeInsert)',
     'lges_safe': 'LGES (SafeInsert)',
-    'losam': 'LoSAM',
+    'causcale': 'CauScale',
     'sdcd': 'SDCD',
     'dicola': 'DiCoLa',
     'hybrid': 'Hybrid Top-Down (NeurIPS 2024)',
@@ -52,7 +52,7 @@ COLUMNS = [
 
 NOTE = ('数据：bnlearn Sachs 853行x11列纯观测连续；真值：17边共识网络 DAG 的 MEC'
         '（该网络无 v-结构，MEC 中 17 条边全无向，故方向错恒为 0，'
-        '评测区分度在骨架项）；LoSAM、SDCD 与 DiCoLa 各运行 10 次取均值±标准差（DiCoLa 每次配不同的 PYTHONHASHSEED），'
+        '评测区分度在骨架项）；CauScale、SDCD 与 DiCoLa 各运行 10 次取均值±标准差（DiCoLa 每次配不同的 PYTHONHASHSEED），'
         'LGES 与 Hybrid Top-Down 确定性故只运行一次。'
         'DiCoLa 输出 PAG（端点含圆头）且官方实现只输出骨架、不做定向，'
         '故 SHD 与方向错对它不适用，表中记为「—」。')
@@ -164,7 +164,7 @@ def main():
     print()
     print('说明：')
     print('  1. 方向错恒为 0，因该网络无 v-结构，纯观测数据下方向不可识别。')
-    print('  2. LoSAM、SDCD 与 DiCoLa 含随机成分，各跑 10 次报均值±标准差；'
+    print('  2. CauScale、SDCD 与 DiCoLa 含随机成分，各跑 10 次报均值±标准差；'
           'LGES 与 Hybrid Top-Down 确定性，只跑一次。')
     print('  3. 空图的 SHD 等于真值边数 17，故 SHD=17 意味着与"什么都不输出"等价，')
     print('     需结合预测边数与精确率一起看。')

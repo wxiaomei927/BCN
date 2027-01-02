@@ -1,30 +1,29 @@
 {
-  "status": "ok",
   "dataset": "causcale_nl_3",
   "seed": 2,
-  "runtime": 20.749,
-  "n_edges_est": 541.0,
-  "n_edges_true": 413.0,
-  "shd": 440.0,
-  "shd_skel": 376.0,
-  "dir_err": 64.0,
-  "prec": 0.5342,
-  "rec": 0.6998,
-  "f1": 0.6059,
-  "missing": 124,
-  "extra": 252,
-  "reversed": 61,
+  "runtime": 19.34197030001087,
+  "n_edges_est": 417,
+  "n_edges_true": 413,
+  "shd": 341,
+  "shd_skel": 292,
+  "dir_err": 49,
+  "prec": 0.6451,
+  "rec": 0.6513,
+  "f1": 0.6482,
+  "missing": 144,
+  "extra": 148,
+  "reversed": 46,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 1.8419,
-    "joint": 13.9892,
+    "screening": 1.7473,
+    "joint": 13.4106,
     "refinement": 0.0,
-    "cpd_calib": 4.9168,
-    "calibration": 4.9168
+    "cpd_calib": 4.183,
+    "calibration": 4.183
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -42,5 +41,5 @@
     "use_refine": false,
     "two_stage": false
   },
-  "tag": "BCN-nGR"
+  "status": "ok"
 }

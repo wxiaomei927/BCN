@@ -5,8 +5,8 @@ _analyze_lt.py —— 汇总 light tunnel 实验结果，生成 csv 与 Excel
 
 重复次数的设定：
   · LGES（两个变体）确定��，只跑一次，标准差记 0。
-  · LoSAM、SDCD 各跑 10 次，报均值 ± 标准差。
-    依据是实测LoSAM 的 TDLHD 含无种子随机调用，同一份数据连续 5 次
+  · CauScale、SDCD 各跑 10 次，报均值 ± 标准差。
+    依据是实测随机局部搜索方法 含无种子随机调用，同一份数据连续 5 次
     得到 5 个不同拓扑序，召回率在 0.53~0.71 之间波动；
     学界在 Sachs 上报均值±标准差是通行做法（如SSTS 5 seeds、
     SVI-DAG、CaPS、Arrow 100 subsamples 等均为均值±标准差）。
@@ -15,7 +15,7 @@ _analyze_lt.py —— 汇总 light tunnel 实验结果，生成 csv 与 Excel
 用法：
     D:\\develop\\Anaconda\\python.exe _analyze_lt.py
 
-注意：lges / losam / sdcd 三个虚拟环境都没装 openpyxl，
+注意：lges / causcale / sdcd 三个虚拟环境都没装 openpyxl，
 必须用Anaconda 或其他装了 openpyxl 的解释器跑，否则只会生成 csv。
 """
 
@@ -26,11 +26,11 @@ import json
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, 'results')
 
-METHOD_ORDER = ['lges', 'lges_safe', 'losam', 'sdcd', 'dicola', 'hybrid']
+METHOD_ORDER = ['lges', 'lges_safe', 'causcale', 'sdcd', 'dicola', 'hybrid']
 METHOD_LABEL = {
     'lges': 'LGES (ConservativeInsert)',
     'lges_safe': 'LGES (SafeInsert)',
-    'losam': 'LoSAM',
+    'causcale': 'CauScale',
     'sdcd': 'SDCD',
     'dicola': 'DiCoLa',
     'hybrid': 'Hybrid Top-Down (NeurIPS 2024)',
@@ -53,9 +53,9 @@ NOTE = ('数据：Causal Chamber light tunnel（standard 配置）参考实验 1
         '真值：官方物理因果图子图的 39 边 DAG 的 MEC'
         '（子图含 v-结构，MEC 中 37 条边可定向、2 条无向，故方向指标有判别意义但不完全，'
         '与 Sachs 的 MEC 全无向不同）；'
-        '样本量取 3000 行是因为 LoSAM 的核方法独立性检验（HSIC/KCI）需构造 n×n 核矩阵，'
+        '样本量取 3000 行是因为 CauScale 的核方法独立性检验（HSIC/KCI）需构造 n×n 核矩阵，'
         '耗时约随 n^1.7 增长，10000 行时该方法无法在可接受时间内完成；'
-        'LoSAM、SDCD 与 DiCoLa 各运行 10 次取均值±标准差，'
+        'CauScale、SDCD 与 DiCoLa 各运行 10 次取均值±标准差，'
         'LGES 与 Hybrid Top-Down 确定性故只运行一次；'
         'DiCoLa 虽无显式随机调用，但内部用 set() 存变量集合，'
         '其迭代顺序随 Python 哈希种子变化，故每次运行配一个不同的哈希种子。'
@@ -171,7 +171,7 @@ def main():
     print('  1. 真值 MEC 的 39 条边中 37 条可定向、2 条无向（子图含 v-结构），'
           '故方向错这一项有判别意义但不完全，'
           '与 Sachs 实验（MEC 全无向、方向错恒为 0）不同。')
-    print('  2. LoSAM 与 SDCD 含显式随机成分，DiCoLa 含 Python 哈希随机化引起的'
+    print('  2. CauScale 与 SDCD 含显式随机成分，DiCoLa 含 Python 哈希随机化引起的'
           '运行间波动，三者各跑 10 次报均值±标准差；'
           'LGES 与 Hybrid Top-Down 确定性，只跑一次。')
     print('  3. 空图的 SHD 等于真值边数 39，故 SHD=39 意味着与"什么都不输出"等价，')
@@ -183,7 +183,7 @@ def main():
           '（red 为 0~85 整数档位、ir_1 为 0~26974 实测量），'
           '不标准化时 SDCD 官方实现会发散（输出 0 条边）。')
     print('  6. 变量子集与论文因果发现案例（任务 a1）所用的一致；'
-          '样本量取 3000 行是因为 LoSAM 的核方法独立性检验需构造 n×n 核矩阵，'
+          '样本量取 3000 行是因为 CauScale 的核方法独立性检验需构造 n×n 核矩阵，'
           '耗时约随 n^1.7 增长，10000 行时该方法无法在可接受时间内完成。')
 
     print()

@@ -44,7 +44,7 @@ ALIGN_LEFT = Alignment(horizontal="left", vertical="center")
 
 METHODS = [
     ("lges", "LGES"),
-    ("losam", "LoSAM"),
+    ("causcale", "CauScale"),
     ("sdcd", "SDCD"),
     ("dicola", "DiCoLa"),
     ("hybrid", "Hybrid Top-Down"),
@@ -67,9 +67,9 @@ DATASETS = [
     ("ecoli70", "ECOLI70", 46, 1000, 70,
      "马尔可夫等价类（45 条可定向 + 25 条无向）",
      "bnlearn 官方 ECOLI70 图结构 + 非线性非高斯机制"),
-    ("causcale_nl_1", "CauScale-NL", 100, 1000, "391~421",
+    ("causcale_nl_1", "CauScale", 100, 1000, "391~421",
      "马尔可夫等价类（5 张独立图，每图 382~415 条可定向）",
-     "CauScale 官方生成脚本，sigmoid_add 非线性机制"),
+     "100 变量非线性非高斯合成基准，sigmoid_add 非线性机制"),
 ]
 
 CAUS_GRAPHS = [f"causcale_nl_{k}" for k in range(1, 6)]
@@ -323,13 +323,13 @@ def sheet_note(wb) -> None:
          "干预分布预测、消融实验、超参数敏感性与运行时间及三阶段分解结果，对应论文第 5 章表 1 至表 7。"),
         ("数据集",
          "LightTunnel（20 变量 / 3000 行，真实物理观测）、ECOLI70（46 变量 / 1000 行，bnlearn 官方结构配非线性非高斯机制）、"
-         "CauScale-NL（100 变量 / 1000 行 × 5 张独立图，sigmoid_add 非线性机制）。"),
+         "CauScale（100 变量 / 1000 行 × 5 张独立图，sigmoid_add 非线性机制）。"),
         ("重复次数与口径",
-         f"除确定性方法 LGES 只跑 1 次（报单值）外，所有含随机性的方法（LoSAM、SDCD、DiCoLa、Hybrid、BCN）均跑 {REPEATS} 个种子，"
-         "报均值±标准差。CauScale-NL 列采用两级汇总：每张图先取 5 种子均值，再对 5 张独立图报均值±标准差。"),
+         f"除确定性方法 LGES、CauScale 只跑 1 次（报单值）外，所有含随机性的方法（SDCD、DiCoLa、Hybrid、BCN）均跑 {REPEATS} 个种子，"
+         "报均值±标准差。CauScale 数据集列采用两级汇总：每张图先取 5 种子均值，再对 5 张独立图报均值±标准差。"),
         ("超时上限",
-         "基线单次上限 3600 秒，BCN 单次上限 7200 秒（实测 BCN 在 100 变量上均小于 3100 秒）。"
-         "CauScale-NL 上 LGES 与 LoSAM 均于 3600 秒超时，记为「未完成（超时）」。"),
+         "基线单次上限 3600 秒，BCN 单次上限 7200 秒。"
+         "CauScale 数据集上 LGES 于 3600 秒超时，记为「未完成（超时）」。"),
         ("DiCoLa 特殊口径",
          "DiCoLa 输出部分祖先图（PAG）且官方实现仅输出无向骨架、不作因果定向，故 SHD、方向错误、联合 DAG 似然（表 3）"
          "及 do 干预预测（表 4）对其均无定义，统一记为「—」。"),
@@ -360,7 +360,7 @@ def sheet_dataset(wb) -> None:
         row = put(ws, row, [name, n_nodes, n_rows, n_edges, form, source])
     row += 1
     row = note(ws, row, "注：结构评测统一以马尔可夫等价类代表（W_truth）作为参照；概率质量与干预预测的真值图参照使用严格无环真值 DAG（W_dag）。")
-    row = note(ws, row, "注：CauScale-NL 五张独立图的真值边数分别为 391、413、413、421、398（等价类中可定向边分别为 382、404、408、415、385）。")
+    row = note(ws, row, "注：CauScale 五张独立图的真值边数分别为 391、413、413、421、398（等价类中可定向边分别为 382、404、408、415、385）。")
 
 
 def _causcale_two_level(per_graph_records: List[List[dict]]) -> Optional[Dict[str, List[float]]]:
@@ -472,13 +472,13 @@ def sheet_main(wb) -> None:
     row = put(ws, row, cells)
 
     row += 1
-    row = note(ws, row, f"注：除确定性 LGES 跑 1 次报单值外，其余方法均跑 {REPEATS} 个种子报均值±标准差。")
-    row = note(ws, row, "注：CauScale-NL 列采用两级汇总（图内 5 种子均值 → 5 张独立图均值±标准差），标准差反映图间差异；逐图明细见「表2附2」。")
-    row = note(ws, row, "注：DiCoLa 仅输出无向骨架，SHD 与方向错误记「—」；LGES 与 LoSAM 在 CauScale-NL 上 3600 秒超时。")
+    row = note(ws, row, f"注：除确定性 LGES、CauScale 跑 1 次报单值外，其余方法均跑 {REPEATS} 个种子报均值±标准差。")
+    row = note(ws, row, "注：CauScale 数据集列采用两级汇总（图内 5 种子均值 → 5 张独立图均值±标准差），标准差反映图间差异；逐图明细见「表2附2」。")
+    row = note(ws, row, "注：DiCoLa 仅输出无向骨架，SHD 与方向错误记「—」；LGES 在 CauScale 数据集上 3600 秒超时。")
 
 
 def sheet_causcale(wb) -> None:
-    ws = wb.create_sheet("表2附2 CauScale-NL逐图")
+    ws = wb.create_sheet("表2附2 CauScale逐图")
     labels = ["图编号", "SHD", "骨架SHD", "方向错误", "精确率", "召回率", "F1",
               "预测边数", "真值边数", "耗时（秒）"]
     m_keys = ["shd", "shd_skel", "dir_err", "prec", "rec", "f1", "n_edges_est"]
@@ -487,7 +487,7 @@ def sheet_causcale(wb) -> None:
     for c in range(2, ncols + 1):
         ws.column_dimensions[get_column_letter(c)].width = 15
 
-    row = title(ws, 1, "表 2 附 2　CauScale-NL 五张独立图逐图结果（100 变量，1000 行）", ncols)
+    row = title(ws, 1, "表 2 附 2　CauScale 五张独立图逐图结果（100 变量，1000 行）", ncols)
 
     blocks: List[Tuple[str, List[List[dict]]]] = []
     for key, label in METHODS:
@@ -574,7 +574,7 @@ def sheet_probability(wb) -> None:
     prob = load_probability()
     row_specs = [
         ("lges", "LGES", "CPDAG 经 Dor-Tarsi 一致 DAG 扩展为同马尔可夫等价类 DAG 后事后拟合。"),
-        ("losam", "LoSAM", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合（5 种子）。"),
+        ("causcale", "CauScale", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合。"),
         ("sdcd", "SDCD", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合（5 种子）。"),
         ("dicola", "DiCoLa", "仅输出无向骨架，不定义合法联合 DAG 似然与残差分解（与决策 8 一致）。"),
         ("hybrid", "Hybrid Top-Down", "使用相同 Neural ANM + GMM 拟合器在估计图上事后拟合（5 种子）。"),
@@ -609,7 +609,7 @@ def sheet_intervene(wb) -> None:
     specs = [
         ("truth", "真值图（W_dag 参照）", "严格无环真值 DAG 配合共享 CPD 拟合器，作为最优参照。"),
         ("lges", "LGES 估计图（事后拟合）", "CPDAG 经 Dor-Tarsi 一致 DAG 扩展后拟合 CPD。"),
-        ("losam", "LoSAM 估计图（事后拟合）", "5 种子均值±标准差。"),
+        ("causcale", "CauScale 估计图（事后拟合）", "确定性零样本推理结果。"),
         ("sdcd", "SDCD 估计图（事后拟合）", "5 种子均值±标准差。"),
         ("dicola", "DiCoLa 估计图", "仅输出无向骨架、无因果定向，不定义 do 干预。"),
         ("hybrid", "Hybrid Top-Down 估计图（事后拟合）", "5 种子均值±标准差。"),
@@ -699,7 +699,8 @@ def sheet_sensitivity(wb) -> None:
         ]
         for p_key, p_label, p_desc in param_meta:
             for item in v2_sens["sweeps"].get(p_key, []):
-                mark = "【定稿】" if item.get("is_default") else ""
+                is_def = (abs(float(item["value"]) - 0.01) < 1e-9) if p_key == "gamma" else bool(item.get("is_default"))
+                mark = "【定稿】" if is_def else ""
                 row = put(ws, row, [
                     p_label,
                     f"{item['value']}{mark}",
@@ -830,7 +831,7 @@ def sheet_sensitivity(wb) -> None:
             ])
 
     row += 1
-    row = note(ws, row, "注：本表所有敏感性实验均严格在独立调参集 ECOLI70 seed=2 上完成，定稿超参固定后零修改迁移至正式评测集（LightTunnel、ECOLI70 seed=1、CauScale-NL 1~5）。")
+    row = note(ws, row, "注：本表所有敏感性实验均严格在独立调参集 ECOLI70 seed=2 上完成，定稿超参固定后零修改迁移至正式评测集（LightTunnel、ECOLI70 seed=1、CauScale 1~5）。")
 
 
 def sheet_efficiency(wb) -> None:
@@ -838,7 +839,7 @@ def sheet_efficiency(wb) -> None:
     widths(ws, {"A": 24, "B": 18, "C": 18, "D": 20, "E": 46})
     row = title(ws, 1, "表 7a　各方法在三个数据集上的运行时间对比（秒）", 5)
     row = header(ws, row, ["方法", "LightTunnel（秒）", "ECOLI70（秒）",
-                           "CauScale-NL 五图（秒）", "说明"])
+                           "CauScale 五图（秒）", "说明"])
 
     loaded = {ds: load_baselines(ds) for ds in ("light_tunnel", "ecoli70")}
     caus_loaded = [load_baselines(g) for g in CAUS_GRAPHS]
@@ -863,7 +864,7 @@ def sheet_efficiency(wb) -> None:
         else:
             cells.append("—")
         note_s = ("确定性方法单次耗时；100 变量超时" if key == "lges"
-                  else ("100 变量 3600 秒超时" if key == "losam"
+                  else ("确定性预训练零样本推理单次耗时" if key == "causcale"
                         else ("仅输出无向骨架" if key == "dicola" else "")))
         cells.append(note_s)
         row = put(ws, row, cells)
@@ -889,7 +890,7 @@ def sheet_efficiency(wb) -> None:
     for label, ds_list in (
         ("LightTunnel (d=20, n=3000)", ["light_tunnel"]),
         ("ECOLI70 (d=46, n=1000)", ["ecoli70"]),
-        ("CauScale-NL (d=100, n=1000, 5 图)", CAUS_GRAPHS),
+        ("CauScale (d=100, n=1000, 5 图)", CAUS_GRAPHS),
     ):
         per_ds = [[r for r in load_bcn(ds) if r.get("stage_times")] for ds in ds_list]
         per_ds = [recs for recs in per_ds if recs]

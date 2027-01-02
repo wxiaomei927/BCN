@@ -1,10 +1,33 @@
 {
   "status": "ok",
   "graph_type": "dag",
-  "nll": 13.342088887968416,
-  "residual_tc": 4.5546228132418705,
-  "n_edges_est": 142,
+  "nll": 13.771207339985903,
+  "test_rmse": 0.5531427485976018,
+  "residual_tc": 5.255280262061247,
+  "n_edges_est": 112,
+  "dataset": "ecoli70",
   "seed": 4,
-  "graph": "ecoli70_bcn_seed4_graph.npy",
-  "test_rmse": 0.5532434580693766
+  "use_gmm": true,
+  "tag": "BCN",
+  "train_runtime": 55.165,
+  "config": {
+    "lam_g": 0.01,
+    "gamma": 0.01,
+    "n_components": 3,
+    "lam_s": 0.01,
+    "lam_c": 0.05,
+    "t_prune": 2.0,
+    "hidden": 32,
+    "w_thr": 0.07,
+    "calib_steps": 450,
+    "lr_calib": 0.012,
+    "seed": 4,
+    "torch_threads": 2,
+    "use_screening": true,
+    "use_sparse_penalty": true,
+    "use_local_hsic": true,
+    "use_gmm": true,
+    "use_refine": true,
+    "two_stage": false
+  }
 }

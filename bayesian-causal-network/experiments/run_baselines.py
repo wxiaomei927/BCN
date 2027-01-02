@@ -28,7 +28,7 @@ sys.path.insert(0, ROOT)
 from baselines.runners import ENVIRONMENTS
 
 
-DEFAULT_METHODS = ["lges", "losam", "sdcd", "dicola", "hybrid"]
+DEFAULT_METHODS = ["lges", "causcale", "sdcd", "dicola", "hybrid"]
 WORKER = os.path.join(ROOT, "baselines", "worker.py")
 
 
@@ -92,7 +92,7 @@ def run_one(method: str, data_dir: str, out_dir: str, timeout: int,
     stderr_tmp = out_json + ".stderr.tmp"
     try:
         # Redirect to files instead of pipes and kill the full process tree on
-        # timeout so multi-process baselines (e.g. LoSAM multiprocessing/joblib)
+        # timeout so multi-process baselines (e.g. multiprocessing/joblib)
         # cannot hold pipes open and deadlock past the timeout on Windows.
         with open(stdout_tmp, "w", encoding="utf-8", errors="replace") as f_out, \
              open(stderr_tmp, "w", encoding="utf-8", errors="replace") as f_err:

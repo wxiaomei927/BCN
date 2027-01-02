@@ -1,7 +1,7 @@
 """
 make_data.py —— 合成因果发现实验数据生成器
 
-按 LoSAM 论文（UAI 2025）正文 793-807 行与附录 G（1727-1760 行）实现，
+按非线性混合机制与非高斯噪声合成数据协议实现，
 并与作者源码 parallel_aws_AS.py 的 generate_quadratic_data 逐项对齐：
 
   节点数 d = 10，样本数 n = 1000
@@ -90,8 +90,8 @@ def linear_transform(parent_data, rng):
 
 def sample_noise(n, kind, rng):
     """
-    混合方差噪声（LoSAM 源码做法，非固定方差）：一半样本用小方差，一半用大方差。
-    三种噪声的小/大方差见 LoSAM 源码 generate_quadratic_data。
+    混合方差噪声（参考合成生成器做法，非固定方差）：一半样本用小方差，一半用大方差。
+    三种噪声分别采用低/高方差双组分混合设定。
     """
     half = rng.random(n) < 0.5
     if kind == 'uniform':

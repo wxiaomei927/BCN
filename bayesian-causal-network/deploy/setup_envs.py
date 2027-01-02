@@ -1,9 +1,5 @@
 """在新机器上重建五个对比方法的 Python 环境。
 
-这一步必须在每个环境的解释器里做，因为三个环境带有指向源码目录的可编辑安装
-（dodiscover、CausalDisco、NPEET），它们的路径写死在解释器里，
-把整个环境目录拷到新机器会直接失效。
-
 路径从项目根目录的 paths.local.json 读（见 paths.py），
 所以这个脚本跟着项目放在哪，就在哪建环境。
 
@@ -29,21 +25,14 @@ sys.path.insert(0, os.path.dirname(HERE))
 from paths import BASE_PYTHON, ENVS_ROOT, REPOS_ROOT  # noqa: E402
 
 # 每个环境的依赖清单，以及需要在本地安装的包。
-# losam 的三个可编辑安装分别对应仓库里的 dodiscover、causaldisco_pkg、npeet_pkg，
-# 另有 fcit 以 wheel 形式给出。
 ENV_SPECS = {
     "lges": {
         "requirements": "requirements-lges.txt",
         "local": [],
     },
-    "losam": {
-        "requirements": "requirements-losam.txt",
-        "local": [
-            (os.path.join(REPOS_ROOT, "dodiscover"), "dodiscover"),
-            (os.path.join(REPOS_ROOT, "causaldisco_pkg"), "CausalDisco"),
-            (os.path.join(REPOS_ROOT, "npeet_pkg"), "NPEET"),
-            (os.path.join(REPOS_ROOT, "fcit-1.2.0-py3-none-any.whl"), "fcit"),
-        ],
+    "causcale": {
+        "requirements": "requirements-causcale.txt",
+        "local": [],
     },
     "sdcd": {
         "requirements": "requirements-sdcd.txt",
@@ -62,15 +51,14 @@ ENV_SPECS = {
 # 每个环境跑完自检时要能导入的模块，用来确认环境不是建起来了但是缺东西。
 CHECK_IMPORTS = {
     "lges": ["numpy", "scipy", "sklearn", "pandas", "torch"],
-    "losam": ["numpy", "scipy", "sklearn", "pandas", "dodiscover.toporder"],
+    "causcale": ["numpy", "scipy", "sklearn", "networkx", "torch", "yaml"],
     "sdcd": ["numpy", "scipy", "sklearn", "pandas", "igraph"],
     "dicola": ["numpy", "scipy", "sklearn", "pandas"],
     "hybrid": ["numpy", "scipy", "sklearn", "pandas"],
 }
 
 # 方法源码仓库里必须存在的目录，源码要跟着代码一起搬到新机器。
-REPO_DIRS = ["dodiscover", "causaldisco_pkg", "npeet_pkg", "lges", "losam",
-              "sdcd", "dicola", "hybrid-discovery", "mywork"]
+REPO_DIRS = ["lges", "causcale", "sdcd", "dicola", "hybrid-discovery", "mywork"]
 
 
 def run(cmd: list, cwd: str = None) -> int:

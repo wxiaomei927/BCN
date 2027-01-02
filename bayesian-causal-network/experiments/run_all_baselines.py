@@ -32,11 +32,11 @@ ALL_DATASETS = ["light_tunnel", "ecoli70",
                 "causcale_nl_1", "causcale_nl_2", "causcale_nl_3",
                 "causcale_nl_4", "causcale_nl_5"]
 
-# LGES is a discrete search over graph space: it scores with BIC and picks the
-# highest scoring operator, and draws no random numbers along the way. Running
-# it with different seeds returns the same graph every time, so it is run once
-# and the other methods carry the repetitions.
-DETERMINISTIC_METHODS = {"lges"}
+# LGES (discrete BIC search) and CauScale (official pretrained zero-shot
+# inference with fixed prior sampling seed=42) are deterministic: running them
+# with different seeds returns the same graph every time, so they are run once
+# while stochastic methods carry the repetitions.
+DETERMINISTIC_METHODS = {"lges", "causcale"}
 
 # The data sets are ordered from the cheapest to the most expensive one, so
 # that a complete table is available early even if the batch is interrupted.

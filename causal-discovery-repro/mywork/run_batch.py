@@ -14,14 +14,14 @@ run_batch.py —— 三个对比方法批量跑
 用法：
     python run_batch.py <方法名> <种子数> [数据集名]
 
-    方法名：lges | losam | sdcd
+    方法名：lges | causcale | sdcd
     数据集名：d10 | d15 | d20   （默认 d10）
     种子从 1 开始编号。
 
 例：
     python run_batch.py lges 30
-    python run_batch.py losam 30
-    python run_batch.py losam 5 d15
+    python run_batch.py causcale 30
+    python run_batch.py causcale 5 d15
     python run_batch.py sdcd 5 d20
 """
 
@@ -38,7 +38,7 @@ RESULTS = os.path.join(MYWORK, 'results')
 
 ENVS = {
     'lges':  r'D:\code\envs\lges\Scripts\python.exe',
-    'losam': r'D:\code\envs\losam\Scripts\python.exe',
+    'causcale': r'D:\code\envs\causcale\Scripts\python.exe',
     'sdcd':  r'D:\code\envs\sdcd\Scripts\python.exe',
 }
 
@@ -61,7 +61,7 @@ def run_one(method, seed, dataset):
 def main():
     if len(sys.argv) < 3:
         print('用法: python run_batch.py <方法名> <种子数> [数据集名]')
-        print('方法名: lges | losam | sdcd')
+        print('方法名: lges | causcale | sdcd')
         print('数据集名: d10 | d15 | d20')
         return
     method, n_seeds = sys.argv[1], int(sys.argv[2])

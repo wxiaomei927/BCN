@@ -1,30 +1,29 @@
 {
-  "status": "ok",
   "dataset": "light_tunnel",
   "seed": 4,
-  "runtime": 8.5413,
-  "n_edges_est": 40.0,
-  "n_edges_true": 39.0,
-  "shd": 53.0,
-  "shd_skel": 33.0,
-  "dir_err": 20.0,
-  "prec": 0.575,
-  "rec": 0.5897,
-  "f1": 0.5823,
-  "missing": 16,
-  "extra": 17,
-  "reversed": 18,
+  "runtime": 6.774704000010388,
+  "n_edges_est": 28,
+  "n_edges_true": 39,
+  "shd": 37,
+  "shd_skel": 27,
+  "dir_err": 10,
+  "prec": 0.7143,
+  "rec": 0.5128,
+  "f1": 0.597,
+  "missing": 19,
+  "extra": 8,
+  "reversed": 8,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 0.936,
-    "joint": 4.9841,
+    "screening": 0.8066,
+    "joint": 3.8987,
     "refinement": 0.0,
-    "cpd_calib": 2.6212,
-    "calibration": 2.6212
+    "cpd_calib": 2.0693,
+    "calibration": 2.0693
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -42,5 +41,5 @@
     "use_refine": false,
     "two_stage": false
   },
-  "tag": "BCN-nGR"
+  "status": "ok"
 }

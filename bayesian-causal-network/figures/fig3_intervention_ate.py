@@ -12,8 +12,8 @@ from plot_style import apply_jos_style, style_bar_axis, save_figure, BAR_COLORS
 def build_figure() -> plt.Figure:
     apply_jos_style()
 
-    methods = ["LGES", "LoSAM", "SDCD", "Hybrid\nTop-Down", "BCN", "BCN-post"]
-    means = [0.3167, 0.4109, 0.3900, 0.4016, 0.4323, 0.4359]
+    methods = ["LGES", "CauScale", "SDCD", "Hybrid\nTop-Down", "BCN", "BCN-post"]
+    means = [0.3167, 0.3940, 0.3900, 0.4016, 0.4323, 0.4359]
     stds = [0.0, 0.0, 0.0159, 0.0, 0.0110, 0.0165]
     colors = [
         BAR_COLORS["blue"],

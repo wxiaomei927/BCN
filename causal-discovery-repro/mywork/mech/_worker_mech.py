@@ -13,16 +13,16 @@ _worker_mech.py —— 「线性机制比例」扫描实验的执行器。
     lin100 线性机制比例 100% —— 全部线性
 
 选这条轴的依据：实测（3 种子，d=10）显示噪声类型影响很小
-（LGES F1 0.782→0.776、LoSAM 0.742→0.698），而线性机制比例影响明显
-（LGES F1 0.675→1.000、LoSAM 0.543→0.734），因此做后者。
-这条轴也是 LoSAM 论文 Figure 3 的横轴本身。
+（LGES F1 0.782→0.776、CauScale 0.742→0.698），而线性机制比例影响明显
+（LGES F1 0.675→1.000、CauScale 0.543→0.734），因此做后者。
+这条轴也是 CauScale 论文 Figure 3 的横轴本身。
 
 与 mywork/1022 的关系
 ---------------------
 三个方法的 run_* 实现与 mywork/1022/_worker.py 保持一致（同一份方法库、
 同一组调用参数），差别只有两点：
   1. 数据配置由 DATASETS 决定，比例轴固定 d=10；
-  2. 调用方法前固定 numpy 全局随机源。LoSAM 内部有未固定种子的
+  2. 调用方法前固定 numpy 全局随机源。CauScale 内部有未固定种子的
      np.random.choice 调用（见其 parallel_aws_AS.py 的非线性排序分支），
      不固定则同一配置重复运行结果不一致，本实验要求可复现。
 
@@ -82,17 +82,6 @@ def run_lges(X, variant='cons'):
     est, _ = ges.fit(score_class=sc, prune=prune, score_based=True)
     return np.asarray(est)
 
-
-def run_losam(X):
-    """LoSAM 官方实现：先求拓扑序，再经 CAM 剪枝转成邻接矩阵。
-
-    与 mywork/1022/_worker.py 的同名函数一致。
-    """
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-    order, _roots = P.TDLHD(X)
-    return np.asarray(P.cam_prune_from_order(order, X))
 
 
 def run_sdcd(X):
@@ -156,7 +145,7 @@ def run_hybrid(X):
     return hybrid_adapter.run_hybrid_top_down(X)
 
 
-RUNNERS = {'losam': run_losam, 'sdcd': run_sdcd,
+RUNNERS = {'sdcd': run_sdcd,
            'hybrid': run_hybrid}
 
 # 输出 PAG 的方法。评测口径与上面几个不同：只算骨架类指标。
@@ -177,15 +166,11 @@ def main():
     # 先把方法库加载完再开始计时。各方法库的 import 本身耗时可观
     # （实测 import ges.ges 约 3.2 秒），算进 runtime 会与算法复杂度无关，
     # 且与 mywork/1022、mywork/sachs 的口径不一致。
-    # 学界报告运行时间时同样只计算法本体，如 LoSAM 官方脚本的
+    # 学界报告运行时间时同样只计算法本体，如 CauScale 官方脚本的
     # start_time 就在方法调用之前、import 全在文件顶部完成。
     if method in LGES_VARIANT:
         sys.path.insert(0, os.path.join(REPOS, 'lges'))
         import ges.ges  # noqa: F401 预加载，不计入 runtime
-    elif method == 'losam':
-        sys.path.insert(0, os.path.join(
-            REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-        import parallel_aws_AS  # noqa: F401
     elif method == 'sdcd':
         sys.path.insert(0, os.path.join(REPOS, 'sdcd'))
         from sdcd.models import SDCD  # noqa: F401
@@ -197,7 +182,7 @@ def main():
     elif method == 'hybrid':
         hybrid_adapter.prewarm()  # 预加载，不计入 runtime
 
-    # 固定 numpy 全局随机源。LoSAM 内部的 np.random.choice 未带种子，
+    # 固定 numpy 全局随机源。CauScale 内部的 np.random.choice 未带种子，
     # 这里固定后同一配置重复运行结果一致。
     np.random.seed(seed)
 

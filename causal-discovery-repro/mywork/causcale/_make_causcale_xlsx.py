@@ -8,7 +8,7 @@ _make_causcale_xlsx.py —— 生成 CauScale 实验结果的 Excel。
 与节点维度那份的差别有两处，都是数据性质决定的：
 1. 逐次结果的行标签是「图编号」而非「随机种子」——这里每次运行对应一张
    不同的随机图，不是同一张图换种子；表中标准差来自图之间不同。
-2. LGES 两个变体与 LoSAM 在单机环境下一小时上限内未完成，其 sheet 保留
+2. LGES 两个变体与 CauScale 在单机环境下一小时上限内未完成，其 sheet 保留
    并逐格写明「未完成（超时）」，均值行同样写明，不留空也不填 0。
 
 必须用装了 openpyxl 的解释器跑（系统 python 或 Anaconda），
@@ -26,7 +26,7 @@ RESULTS = os.path.join(HERE, 'results')
 METHOD_ORDER = [
     ('lges', 'LGES(Cons)'),
     ('lges_safe', 'LGES(Safe)'),
-    ('losam', 'LoSAM'),
+    ('causcale', 'CauScale'),
     ('sdcd', 'SDCD'),
     ('dicola', 'DiCoLa'),
     ('hybrid', 'HybridTopDown'),
@@ -36,7 +36,7 @@ METHOD_ORDER = [
 LABEL = {
     'lges': 'LGES (ConservativeInsert)',
     'lges_safe': 'LGES (SafeInsert)',
-    'losam': 'LoSAM',
+    'causcale': 'CauScale',
     'sdcd': 'SDCD',
     'dicola': 'DiCoLa',
     'hybrid': 'Hybrid Top-Down',
@@ -66,7 +66,7 @@ NA = '—'
 #   真值为各图完整有向 DAG 的 MEC，等价类中多数边可定向，方向指标有判别意义；
 #   每个方法在 5 张独立图上各运行一次，表中为 5 张图的均值±标准差，
 #   标准差来自图之间不同而非算法重复运行；
-#   单机环境下对每次运行设 1 小时上限，LGES 两个变体与 LoSAM 在该上限内未完成，
+#   单机环境下对每次运行设 1 小时上限，LGES 两个变体与 CauScale 在该上限内未完成，
 #   汇总表中记为「未完成（超时）」，不另设逐次表；
 #   DiCoLa 输出 PAG（端点含圆头）且官方实现只输出骨架、不做定向，
 #   故 SHD 与方向错对它不适用，表中记为「—」。
@@ -279,7 +279,7 @@ def main():
     print('  2. 5 张图真值边数分别为 391、426、403、374、420，'
           '故各项指标在不同图上本就不同。')
     print('  3. 单机环境下对每次运行设 1 小时上限；'
-          'LGES 两个变体与 LoSAM 在该上限内未完成，记为「未完成（超时）」。')
+          'LGES 两个变体与 CauScale 在该上限内未完成，记为「未完成（超时）」。')
     print('  4. 空图的 SHD 等于真值边数（约 400），'
           '故 SHD 数值需与预测边数、精确率一起看。')
     print('  5. DiCoLa 输出 PAG 且官方实现只输出骨架、不做定向，'

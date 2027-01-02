@@ -1,30 +1,29 @@
 {
-  "status": "ok",
   "dataset": "ecoli70",
   "seed": 3,
-  "runtime": 11.4924,
-  "n_edges_est": 119.0,
-  "n_edges_true": 70.0,
-  "shd": 108.0,
-  "shd_skel": 73.0,
-  "dir_err": 35.0,
-  "prec": 0.4874,
-  "rec": 0.8286,
-  "f1": 0.6138,
-  "missing": 12,
-  "extra": 61,
-  "reversed": 14,
+  "runtime": 10.582847899990156,
+  "n_edges_est": 86,
+  "n_edges_true": 70,
+  "shd": 74,
+  "shd_skel": 44,
+  "dir_err": 30,
+  "prec": 0.6512,
+  "rec": 0.8,
+  "f1": 0.7179,
+  "missing": 14,
+  "extra": 30,
+  "reversed": 11,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 0.9662,
-    "joint": 8.3762,
+    "screening": 0.7896,
+    "joint": 7.9245,
     "refinement": 0.0,
-    "cpd_calib": 2.1498,
-    "calibration": 2.1498
+    "cpd_calib": 1.8685,
+    "calibration": 1.8685
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -42,5 +41,5 @@
     "use_refine": false,
     "two_stage": false
   },
-  "tag": "BCN-nGR"
+  "status": "ok"
 }

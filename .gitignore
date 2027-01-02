@@ -5,6 +5,9 @@
 **/run_logs/
 envs/
 
+# CauScale 预训练权重（约 95 MB，见 deploy/迁移清单.md 从 HuggingFace 下载）
+causal-discovery-repro/causcale/checkpoints/
+
 # Python 缓存
 __pycache__/
 *.py[cod]

@@ -18,11 +18,11 @@ n=6 起才勉强过线，取 10 次留余量。
 用法：
     python run_mech.py <方法名> [种子数]
 
-    方法名：lges | lges_safe | losam | sdcd | dicola | hybrid
+    方法名：lges | lges_safe | causcale | sdcd | dicola | hybrid
             lges      = LGES (ConservativeInsert)，论文主推变体
             lges_safe = LGES (SafeInsert)，论文另一个变体
             hybrid    = Hybrid Top-Down（NeurIPS 2024）。输出 DAG，
-                        可与 lges / losam / sdcd 同表比较。
+                        可与 lges / causcale / sdcd 同表比较。
             dicola    = DiCoLa（ICML 2026）。输出 PAG 且只输出骨架，
                         SHD 与方向错误对它不适用，CSV 里这两列留空。
     种子数：缺省 10
@@ -30,7 +30,7 @@ n=6 起才勉强过线，取 10 次留余量。
 
 例：
     python run_mech.py lges
-    python run_mech.py losam
+    python run_mech.py causcale
     python run_mech.py dicola
     python run_mech.py hybrid
 """
@@ -49,7 +49,7 @@ RESULTS = os.path.join(HERE, 'results')
 ENVS = {
     'lges':     r'D:\code\envs\lges\Scripts\python.exe',
     'lges_safe': r'D:\code\envs\lges\Scripts\python.exe',
-    'losam':    r'D:\code\envs\losam\Scripts\python.exe',
+    'causcale':    r'D:\code\envs\causcale\Scripts\python.exe',
     'sdcd':     r'D:\code\envs\sdcd\Scripts\python.exe',
     'dicola':   r'D:\code\envs\dicola\Scripts\python.exe',
     'hybrid':   r'D:\code\envs\hybrid\Scripts\python.exe',
@@ -89,7 +89,7 @@ def run_one(method, seed, config):
 def main():
     if len(sys.argv) < 2:
         print('用法: python run_mech.py <方法名> [种子数]')
-        print('方法名: lges | lges_safe | losam | sdcd | dicola | hybrid')
+        print('方法名: lges | lges_safe | causcale | sdcd | dicola | hybrid')
         print('种子数: 缺省 10')
         return
     method = sys.argv[1]

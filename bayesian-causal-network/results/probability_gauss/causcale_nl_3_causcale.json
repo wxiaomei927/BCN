@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 87.20775318568674,
+  "test_rmse": 0.7072362931765845,
+  "residual_tc": 19.793636619056524,
+  "n_edges_est": 520,
+  "graph": "causcale_nl_3_causcale_80_graph.npy",
+  "train_split_only": true,
+  "runtime": 33.42
+}

@@ -36,10 +36,10 @@ ENVS = r'D:\code\envs'
 # linear 上实测 540 秒未完成，若排在最前会先白占掉两小时的超时额度，
 # 后面的方法就轮不上了。顺序只影响谁先跑，汇总输出的方法顺序在
 # summarize_causcale.py 里，与本列表无关。
-METHODS = ['losam', 'sdcd', 'dicola', 'hybrid', 'lges', 'lges_safe']
+METHODS = ['causcale', 'sdcd', 'dicola', 'hybrid', 'lges', 'lges_safe']
 ENV_NAME = {
     'lges': 'lges', 'lges_safe': 'lges',
-    'losam': 'losam', 'sdcd': 'sdcd',
+    'causcale': 'causcale', 'sdcd': 'sdcd',
     'dicola': 'dicola', 'hybrid': 'hybrid',
 }
 N_GRAPHS = 5

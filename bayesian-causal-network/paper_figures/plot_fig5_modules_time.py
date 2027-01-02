@@ -98,8 +98,8 @@ def main() -> None:
     names = [v[1] for v in VARIANTS]
     specs = [
         ("light_tunnel", "LightTunnel", ["light_tunnel"], 36.0, 12.0),
-        ("ecoli70", "ECOLI70", ["ecoli70"], 75.0, 25.0),
-        ("causcale", "CauScale", [f"causcale_nl_{k}" for k in range(1, 6)], 360.0, 120.0),
+        ("ecoli70", "ECOLI70", ["ecoli70"], 60.0, 20.0),
+        ("causcale", "CauScale", [f"causcale_nl_{k}" for k in range(1, 6)], 240.0, 80.0),
     ]
 
     all_rows = []

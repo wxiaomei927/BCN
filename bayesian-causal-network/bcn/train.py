@@ -41,7 +41,7 @@ class BCNConfig:
 
     # --- 6 core methodology hyperparameters (1-to-1 with paper equations) ---
     lam_g: float = 0.01       # Stage-1 Group-Lasso penalty (Eq. 2)
-    gamma: float = 0.003      # Stage-1 held-out Delta-R^2 threshold (Eq. 3)
+    gamma: float = 0.01       # Stage-1 held-out Delta-R^2 threshold (Eq. 3)
     n_components: int = 3     # GMM component count K (Eq. 9-10)
     lam_s: float = 0.01       # Stage-2 structural L1 sparsity weight (Eq. 14)
     lam_c: float = 0.05       # Stage-2/3 local unbiased HSIC_u weight (Eq. 14)

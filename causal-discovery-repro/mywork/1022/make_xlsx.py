@@ -24,7 +24,7 @@ OUT = os.path.join(BASE, '因果发现实验结果.xlsx')
 SHEETS = [
     ('LGES(Cons)', 'lges', True),
     ('LGES(Safe)', 'lges_safe', True),
-    ('LoSAM',      'losam', True),
+    ('CauScale',      'causcale', True),
     ('SDCD',       'sdcd', True),
     ('DiCoLa',     'dicola', False),
     ('HybridTopDown', 'hybrid', True),

@@ -1,15 +1,15 @@
 """
 lt_probe.py —— 候选子图的可行性实测
 
-目的：在正式接入管线前，先用最快的两个方法（LGES 秒级、LoSAM 中等）验证
+目的：在正式接入管线前，先用最快的两个方法（LGES 秒级、CauScale 中等）验证
 候选子图是否「可用」，即：
   1. 方法能跑通不报错；
   2. 骨架恢复精度有区分度（不是全对也不是全错）；
-  3. 耗时在可接受范围（LoSAM 单次不超过 1~2 分钟）。
+  3. 耗时在可接受范围（CauScale 单次不超过 1~2 分钟）。
 
 不在此阶段跑 SDCD（单次数十秒到数分钟），等子图定下来再跑完整五方法。
 
-用法（在 losam 环境下跑，因为要用 LGES 的 ges 与 LoSAM 的官方实现）：
+用法（在 causcale 环境下跑，因为要用 LGES 的 ges 与 CauScale 的官方实现）：
     python lt_probe.py <候选名>
 """
 
@@ -62,16 +62,6 @@ def run_lges(X, variant='cons'):
     return np.asarray(est)
 
 
-def run_losam(X, seed=42):
-    from sklearn.preprocessing import StandardScaler
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-    np.random.seed(seed)
-    Xs = StandardScaler().fit_transform(X)
-    order, _roots = P.TDLHD(Xs)
-    return np.asarray(P.cam_prune_from_order(order, Xs))
-
 
 def main():
     name = sys.argv[1] if len(sys.argv) > 1 else 'ltB_full_sensor'
@@ -96,12 +86,12 @@ def main():
           f'预测边数={r["n_edges_est"]}  P={r["prec"]}  R={r["rec"]}  F1={r["f1"]}  '
           f'耗时={el:.1f}s')
 
-    # LoSAM
+    # CauScale
     t0 = time.time()
-    est = run_losam(X)
+    est = run_causcale(X)
     el = time.time() - t0
     r = evaluate.shd_and_prf(est, W)
-    print(f'LoSAM       SHD={r["shd"]}  骨架错={r["shd_skel"]}  方向错={r["dir_err"]}  '
+    print(f'CauScale       SHD={r["shd"]}  骨架错={r["shd_skel"]}  方向错={r["dir_err"]}  '
           f'预测边数={r["n_edges_est"]}  P={r["prec"]}  R={r["rec"]}  F1={r["f1"]}  '
           f'耗时={el:.1f}s')
 

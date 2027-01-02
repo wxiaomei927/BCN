@@ -24,10 +24,10 @@ from paths import PROJECT_ROOT
 ROOT = PROJECT_ROOT
 RESULTS = os.path.join(ROOT, "results")
 
-METHOD_ORDER = ["lges", "losam", "sdcd", "dicola", "hybrid"]
+METHOD_ORDER = ["lges", "causcale", "sdcd", "dicola", "hybrid"]
 METHOD_NAMES = {
     "lges": "LGES",
-    "losam": "LoSAM",
+    "causcale": "CauScale",
     "sdcd": "SDCD",
     "dicola": "DiCoLa",
     "hybrid": "Hybrid TD",

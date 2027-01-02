@@ -45,7 +45,7 @@ def _mean_runtime_baseline(dlist: List[str], method: str) -> Tuple[Optional[floa
     per_graph = []
     for ds in dlist:
         vals = []
-        seeds = [0] if method == "lges" else list(range(5))
+        seeds = [0] if method in ("lges", "causcale") else list(range(5))
         for s in seeds:
             suf = "" if s == 0 else f"_seed{s}"
             p = RESULTS / "baselines" / ds / f"{method}{suf}.json"
@@ -129,15 +129,15 @@ def save_all(fig: plt.Figure, stem: str) -> None:
 def main() -> None:
     methods = [
         ("lges", "LGES"),
-        ("losam", "LoSAM"),
+        ("causcale", "CauScale"),
         ("sdcd", "SDCD"),
         ("dicola", "DiCoLa"),
         ("hybrid", "Hybrid"),
         ("bcn", "BCN"),
     ]
     specs = [
-        ("light_tunnel", "LightTunnel", ["light_tunnel"], 300.0, 100.0, None),
-        ("ecoli70", "ECOLI70", ["ecoli70"], 2000.0, 500.0, None),
+        ("light_tunnel", "LightTunnel", ["light_tunnel"], 180.0, 60.0, None),
+        ("ecoli70", "ECOLI70", ["ecoli70"], 200.0, 50.0, None),
         ("causcale", "CauScale", [f"causcale_nl_{k}" for k in range(1, 6)], 500.0, 100.0, 440.0),
     ]
 

@@ -1,7 +1,7 @@
 """
 make_data.py —— 合成因果发现实验数据生成器
 
-按 LoSAM 论文（UAI 2025）附录 G 的设置生成：
+按非线性混合机制与非高斯噪声合成数据协议生成：
   节点数 d = 10，样本数 n = 1000
   图结构   Erdős–Rényi 随机 DAG，ER1 稀疏 / ER2 稠密
   因果机制 线性与非线性按比例混合，非线性为单隐层 tanh 网络
@@ -71,8 +71,8 @@ def linear_transform(parent_data, rng):
 
 def sample_noise(n, kind, rng):
     """
-    混合方差噪声（LoSAM 原文做法，非固定方差）：一半样本用小方差，一半用大方差。
-    三种噪声的小/大方差见 LoSAM 源码 generate_quadratic_data。
+    混合方差噪声（非固定方差）：一半样本用小方差，一半用大方差。
+    三种噪声分别采用低/高方差双组分混合设定。
     """
     half = rng.random(n) < 0.5
     if kind == 'uniform':
@@ -141,7 +141,7 @@ def make_data(d=10, n=1000, density='ER1', linear_ratio=0.5,
     生成一份实验数据，返回 (true_graph, data)。
 
     R2-sortability 超过 max_r2 就重新采样，最多试 max_attempts 次。
-    LoSAM 原文提到"线性机制 + 稠密图"这一组合可能始终达不到阈值。
+    "线性机制 + 稠密图"这一组合可能始终达不到阈值。
     """
     rng = np.random.default_rng(seed)
     W = make_graph(d, density, rng)

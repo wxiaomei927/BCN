@@ -61,7 +61,7 @@ def main():
     doc.add_heading('一、实验目的', level=1)
     doc.add_paragraph(
         '参与比较的五个方法分别为LGES（NeurIPS 2025，评分式）、'
-        'LoSAM（UAI 2025，基于因果非对称性的方法）、SDCD（ICML 2024，连续优化法）、'
+        'CauScale（ICML 2026，预训练神经因果发现方法）、SDCD（ICML 2024，连续优化法）、'
         'DiCoLa（ICML 2026 oral，约束式）和Hybrid Top-Down（NeurIPS 2024，混合式），'
         '覆盖因果结构发现方法的五个主要类别。')
     doc.add_paragraph(
@@ -82,7 +82,7 @@ def main():
     doc.add_paragraph(
         '与论文任务 a1 相比，本实验保留其数据文件与二十变量子集，但改用三千行标准化样本；论文仅运行 GES（ges.fit_bic），本实验替换为五个方法，并统一在等价类代表上计算 SHD 等六项指标。')
     doc.add_paragraph(
-        '论文为单次运行；本实验中 LGES 与 Hybrid Top-Down 为确定性方法，各运行一次，LoSAM、SDCD 与 DiCoLa 各运行十次，表中数值为对应次数下的均值与标准差。')
+        '论文为单次运行；本实验中 LGES 与 Hybrid Top-Down 为确定性方法，各运行一次，CauScale、SDCD 与 DiCoLa 各运行十次，表中数值为对应次数下的均值与标准差。')
 
     # 三、评价指标
     doc.add_heading('三、评价指标', level=1)
@@ -129,16 +129,16 @@ def main():
     doc.add_heading('五、结论与分析', level=1)
     doc.add_paragraph(
         '五个方法在本数据集上均能正常输出结构。以骨架SHD与F1看，SDCD最优，'
-        'LGES与Hybrid Top-Down接近，LoSAM与DiCoLa明显靠后；'
-        '其中LoSAM输出边数最多、精确率最低，DiCoLa召回率最低。'
+        'LGES与Hybrid Top-Down接近，CauScale与DiCoLa明显靠后；'
+        '其中CauScale输出边数最多、精确率最低，DiCoLa召回率最低。'
         '运行时间分为两个量级：LGES与DiCoLa在亚秒级，其余三个方法在百秒量级。')
     doc.add_paragraph(
         '方向错误数在本数据集上不再恒为零，四个给出方向判定的方法之间差异明显，'
-        'LGES最少、LoSAM最多；同时各方法SHD均高于空图基线，'
+        'LGES最少、CauScale最多；同时各方法SHD均高于空图基线，'
         '结构识别难度明显高于此前实验。')
     doc.add_paragraph(
         '综合四节实验，五个方法的相对次序随数据集而变：'
-        '在此前实验中居前的LoSAM在本数据集退到末位，SDCD与Hybrid Top-Down相对上升，'
+        '在此前实验中居前的CauScale在本数据集退到末位，SDCD与Hybrid Top-Down相对上升，'
         '说明各方法的优势依赖数据结构特性。'
         '本数据集补充了近年真实物理测量数据与方向类指标两个此前未覆盖的维度。')
 

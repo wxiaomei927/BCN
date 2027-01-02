@@ -13,13 +13,13 @@ _worker.py —— 单次实验执行器（在对应方法的环境里运行）
 这样一次只变一个因素，符合软件学报实证论文"固定基线、单轴扫描"的做法。
 
 方法分两类，评测口径不同：
-  · lges / losam / sdcd / hybrid 输出 DAG 或 CPDAG，
+  · lges / causcale / sdcd / hybrid 输出 DAG 或 CPDAG，
     用 evaluate.shd_and_prf 评测，结果含 SHD 与方向错误。
   · dicola 输出 PAG（端点含圆头），官方实现只输出骨架不做定向，
     SHD 与方向错误对它没有定义，改用 evaluate_pag.skeleton_prf，
     只算骨架类指标。两者不可混进同一张 SHD 表。
 
-除 LGES 外的方法都含随机成分，seed 由调用方传入，
+除确定性方法外其余方法都含随机成分，seed 由调用方传入，
 同一个 seed 的结果可以复现。
 """
 
@@ -41,8 +41,7 @@ import hybrid_adapter
 
 
 # 一个数据集 = 一组生成参数。本轮只扫节点维度 d，其余全部固定。
-# 密度写ER1：LoSAM 论文附录 G.1 定义 ER1 为"期望 d 条边"，是随 d 变化的比例，
-# 不是固定边数，所以 d=30 时 ER1 自动变成期望 30 条边。
+# 密度写 ER1，即期望边数等于节点数 d，随 d 变化。
 DATASETS = {
     'd10': dict(density='ER1', noise='gaussian', linear_ratio=0.5, d=10, n=1000),
     'd20': dict(density='ER1', noise='gaussian', linear_ratio=0.5, d=20, n=1000),
@@ -71,22 +70,6 @@ def run_lges(X, seed=0):
     sc = ges.scores.GaussObsL0Pen(X)
     est, _ = ges.fit(score_class=sc, prune=True, score_based=True)
     return np.asarray(est)
-
-
-def run_losam(X, seed=0):
-    """LoSAM 官方实现（UAI 2025）。
-
-    搜索里会随机挑操作符、还会训随机森林，所以每次运行的结果不一样，
-    seed 通过全局随机数发生器传进去。
-    """
-    np.random.seed(seed)
-    import random as _random
-    _random.seed(seed)
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-    order, _roots = P.TDLHD(X)
-    return np.asarray(P.cam_prune_from_order(order, X))
 
 
 def run_sdcd(X, seed=0):
@@ -162,8 +145,7 @@ def run_hybrid(X, seed=0):
     return hybrid_adapter.run_hybrid_top_down(X)
 
 
-RUNNERS = {'losam': run_losam, 'sdcd': run_sdcd,
-           'hybrid': run_hybrid}
+RUNNERS = {'sdcd': run_sdcd, 'hybrid': run_hybrid}
 
 # 输出 PAG 的方法。它们的评测口径与上面几个不同：只算骨架类指标。
 PAG_METHODS = {'dicola'}
@@ -181,16 +163,10 @@ def main():
 
     # 先把方法库加载完再开始计时。各方法库的 import 本身耗时可观
     # （实测 import ges.ges 约 3.2 秒），算进 runtime 会与算法复杂度无关，
-    # 且与真实数据实验（mywork/sachs，已改为只计算法本体）口径不一致。
-    # 学界报告运行时间时同样只计算法本体，如 LoSAM 官方脚本的
-    # start_time 就在方法调用之前、import 全在文件顶部完成。
+    # 学术评测报告运行时间时统一只计算法本体。
     if method in IS_LGES:
         sys.path.insert(0, os.path.join(REPOS, 'lges'))
         import ges.ges  # noqa: F401 预加载，不计入 runtime
-    elif method == 'losam':
-        sys.path.insert(0, os.path.join(
-            REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-        import parallel_aws_AS  # noqa: F401
     elif method == 'sdcd':
         sys.path.insert(0, os.path.join(REPOS, 'sdcd'))
         from sdcd.models import SDCD  # noqa: F401

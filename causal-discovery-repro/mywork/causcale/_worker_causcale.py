@@ -38,18 +38,6 @@ def run_lges(X, variant='cons'):
     return np.asarray(est)
 
 
-def run_losam(X, seed=42):
-    """LoSAM 官方实现：先求拓扑序，再经 CAM 剪枝转成邻接矩阵。"""
-    from sklearn.preprocessing import StandardScaler
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-
-    np.random.seed(seed)
-    Xs = StandardScaler().fit_transform(X)
-    order, _roots = P.TDLHD(Xs)
-    return np.asarray(P.cam_prune_from_order(order, Xs))
-
 
 def run_sdcd(X, seed=42):
     """SDCD 官方实现，纯观测数据 perturbation_label 统一置为 obs。"""
@@ -80,7 +68,7 @@ def run_dicola(X):
     return evaluate_pag.pag_to_matrix(res['PAG.DataFrame'])
 
 
-RUNNERS = {'losam': run_losam, 'sdcd': run_sdcd, 'hybrid': run_hybrid}
+RUNNERS = {'sdcd': run_sdcd, 'hybrid': run_hybrid}
 LGES_VARIANT = {'lges': 'cons', 'lges_safe': 'safe'}
 PAG_METHODS = {'dicola'}
 

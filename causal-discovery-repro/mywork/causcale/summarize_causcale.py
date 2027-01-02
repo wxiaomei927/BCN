@@ -24,7 +24,7 @@ import math
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, 'results')
 
-METHODS = ['lges', 'lges_safe', 'losam', 'sdcd', 'dicola', 'hybrid']
+METHODS = ['lges', 'lges_safe', 'causcale', 'sdcd', 'dicola', 'hybrid']
 METRICS = ['shd', 'shd_skel', 'dir_err', 'n_edges_est', 'n_edges_true',
            'prec', 'rec', 'f1', 'runtime']
 N_GRAPHS = 5

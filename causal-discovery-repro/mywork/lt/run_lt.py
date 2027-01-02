@@ -4,10 +4,10 @@ run_lt.py —— Causal Chamber light tunnel 实验的批量调度
 重复次数的设定依据：
   · LGES 给定观测数据后的搜索过程是确定性的，不含随机成分，
     故 LGES（含其两个变体）只运行一次。
-  · LoSAM 的 TDLHD 在 measures 全为 inf 的分支里调用 np.random.choice，
+  · 随机局部搜索方法 在 measures 全为 inf 的分支里调用 np.random.choice，
     且未固定种子；实测同一份数据连续 5 次得到 5 个不同的拓扑序。
   · SDCD 训练含随机初始化，同样每次结果不同。
-    故 LoSAM 与 SDCD 各运行 N_SEEDS 次，报均值与标准差。
+    故 CauScale 与 SDCD 各运行 N_SEEDS 次，报均值与标准差。
 
 用法（在任意目录）：
     python run_lt.py <方法名>
@@ -15,18 +15,18 @@ run_lt.py —— Causal Chamber light tunnel 实验的批量调度
     python run_lt.py                # 全部方法
 
 方法名：
-    lges / lges_safe / losam / sdcd / dicola / hybrid
+    lges / lges_safe / causcale / sdcd / dicola / hybrid
 
 每个方法要在各自的虚拟环境里跑，本脚本负责按方法选择对应解释器，
 并在跑之前删除旧结果文件，避免旧结果冒充本次结果（沿用 1022 的做法）。
 
 预计耗时（light tunnel 上单次实测值，20 变量 3000 行）：
     lges / lges_safe   约 1 秒
-    losam              约 200~250 秒（排序占绝大部分）
+    causcale              约 200~250 秒（排序占绝大部分）
     sdcd               约 150 秒
     dicola             约 0.2 秒
     hybrid             约 20 秒
-    全套（losam 与 sdcd 各 10 次，其余各 1 次）约 60~70 分钟
+    全套（causcale 与 sdcd 各 10 次，其余各 1 次）约 60~70 分钟
 """
 
 import os
@@ -45,16 +45,16 @@ ENVS = r'D:\code\envs'
 PYTHON = {
     'lges': os.path.join(ENVS, 'lges', 'Scripts', 'python.exe'),
     'lges_safe': os.path.join(ENVS, 'lges', 'Scripts', 'python.exe'),
-    'losam': os.path.join(ENVS, 'losam', 'Scripts', 'python.exe'),
+    'causcale': os.path.join(ENVS, 'causcale', 'Scripts', 'python.exe'),
     'sdcd': os.path.join(ENVS, 'sdcd', 'Scripts', 'python.exe'),
     'dicola': os.path.join(ENVS, 'dicola', 'Scripts', 'python.exe'),
     'hybrid': os.path.join(ENVS, 'hybrid', 'Scripts', 'python.exe'),
 }
 
-ALL_METHODS = ['lges', 'lges_safe', 'losam', 'sdcd', 'dicola', 'hybrid']
+ALL_METHODS = ['lges', 'lges_safe', 'causcale', 'sdcd', 'dicola', 'hybrid']
 
 # 含随机成分、需要多次运行的方法
-STOCHASTIC = {'losam', 'sdcd', 'dicola'}
+STOCHASTIC = {'causcale', 'sdcd', 'dicola'}
 
 # 确定性方法：只跑一次，重复没有信息量
 # DiCoLa 也是确定性的 —— 条件独立性检验与马尔可夫毯学习都不含随机成分。

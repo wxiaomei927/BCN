@@ -1,0 +1,21 @@
+{
+  "data_dir": "G:\\我的云端硬盘\\BCN\\bayesian-causal-network\\data\\causcale_nl_2",
+  "method": "causcale",
+  "seed": 0,
+  "runtime": 3.87042498588562,
+  "n_nodes": 100,
+  "n_rows": 1000,
+  "shd": 235.0,
+  "shd_skel": 218.0,
+  "dir_err": 17.0,
+  "n_edges_est": 225.0,
+  "n_edges_true": 413.0,
+  "prec": 0.9333,
+  "rec": 0.5085,
+  "f1": 0.6583,
+  "missing": 203.0,
+  "extra": 15.0,
+  "reversed": 10.0,
+  "lost_directed": 0.0,
+  "status": "ok"
+}

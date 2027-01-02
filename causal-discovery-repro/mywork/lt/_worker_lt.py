@@ -15,7 +15,7 @@ _worker_lt.py —— Causal Chamber light tunnel 真实数据实验的单次执�
     python _worker_lt.py <方法名> <输出json> [种子]
 
 真实数据只有固定的一份，没有"重新生成"这个动作；
-但含随机成分的方法（LoSAM 的 TDLHD、SDCD 的网络初始化）仍需按种子重复运行。
+但含随机成分的方法（随机局部搜索方法、SDCD 的网络初始化）仍需按种子重复运行。
 """
 
 import os
@@ -56,33 +56,6 @@ def run_lges(X, variant='cons'):
     est, _ = ges.fit(score_class=sc, prune=prune, score_based=True)
     return np.asarray(est)
 
-
-def run_losam(X, seed=42):
-    """LoSAM 官方实现：先求拓扑序，再经 CAM 剪枝转成邻接矩阵。
-
-    官方 sachs_data_run.py 在此之前会对数据做StandardScaler 标准化，
-    这里的做法与之保持一致（CAM 基于回归，量纲会影响结果）。
-
-    样本量：本数据集参考实验有 10000 行观测数据，全量用会让 LoSAM 不可行
-    （其 HSIC/KCI 检验每次要建 n×n 核矩阵，耗时约 O(n^1.7)）。
-    这里按 N_ROWS 抽样到 3000 行，理由见 load_lt.py 的 N_ROWS 定义。
-    抽样在 load_lt 里完成，用固定 seed（各次运行用同一份数据，
-    变的只是 LoSAM 内部的随机成分）。
-    """
-    from sklearn.preprocessing import StandardScaler
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-
-    # TDLHD 内部在部分环节用 np.random 做无种子调用（见 parallel_aws_AS.py
-    # 中 np.random.choice / np.random.permutation），实测同一份数据连续 5 次调用
-    # 得到 5 个不同的拓扑序，故结果不可复现。这里固定随机种子，使同一种子下
-    # 结果可重复，便于与合成实验（固定 10 个 seed 取均值±标准差）的做法对齐。
-    np.random.seed(seed)
-
-    Xs = StandardScaler().fit_transform(X)
-    order, _roots = P.TDLHD(Xs)
-    return np.asarray(P.cam_prune_from_order(order, Xs))
 
 
 def run_sdcd(X, seed=42):
@@ -126,11 +99,11 @@ def run_hybrid(X):
     return hybrid_adapter.run_hybrid_top_down(X)
 
 
-RUNNERS = {'losam': run_losam, 'sdcd': run_sdcd,
+RUNNERS = {'sdcd': run_sdcd,
            'hybrid': run_hybrid}
 LGES_VARIANT = {'lges': 'cons', 'lges_safe': 'safe'}
 
-# 观测数据的行数。官方参考实验有 10000 行，全量用会让 LoSAM 不可行：
+# 观测数据的行数。官方参考实验有 10000 行，全量用会让 CauScale 不可行：
 # 其 TDLHD 排序里的 HSIC/KCI 检验每次要建 n×n 核矩阵（n=10000 时单个 763 MB，
 # 一次检验峰值内存约 3.8 GB），耗时约 O(n^1.7)。
 # 实测 20 变量 10000 行时排序阶段跑满 590 秒仍未结束。
@@ -173,7 +146,7 @@ def run_dicola(X):
 def main():
     method = sys.argv[1]
     out_path = sys.argv[2]
-    # 种子仅用于本身含随机性的方法（LoSAM 的 TDLHD、SDCD 的网络初始化）。
+    # 种子仅用于本身含随机性的方法（随机局部搜索方法、SDCD 的网络初始化）。
     # LGES 给定评分函数后是确定性的，不接受种子。
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 42
 
@@ -185,10 +158,6 @@ def main():
     if method in LGES_VARIANT:
         sys.path.insert(0, os.path.join(REPOS, 'lges'))
         import ges.ges  # noqa: F401 预加载，确保不计入 runtime
-    elif method == 'losam':
-        sys.path.insert(0, os.path.join(
-            REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-        import parallel_aws_AS  # noqa: F401
     elif method == 'sdcd':
         sys.path.insert(0, os.path.join(REPOS, 'sdcd'))
         from sdcd.models import SDCD  # noqa: F401
@@ -210,7 +179,7 @@ def main():
     except ImportError:
         pass
 
-    # 抽样到 N_ROWS 行：参考实验有 10000 行，全量用会让 CAM 剪枝（LoSAM）
+    # 抽样到 N_ROWS 行：参考实验有 10000 行，全量用会让 基于核检验与回归剪枝的方法
     # 显著变慢。抽样用固定 seed，与本项目其他数据集的样本量对齐。
     X, W_dag, W_mec = load_lt.load_lt(n_rows=N_ROWS, seed=0)
 
@@ -228,7 +197,7 @@ def main():
     runtime = time.time() - t0
 
     # 真值用 MEC（CPDAG），与 Sachs 实验同一口径：
-    # LGES 与 LoSAM 输出的都是等价类代表，拿 DAG 直接扣方向分会系统性惩罚它们。
+    # LGES 与 CauScale 输出的都是等价类代表，拿 DAG 直接扣方向分会系统性惩罚它们。
     # 与 Sachs 不同的是，本数据集的 MEC 里 39 条边有 37 条可定向（子图含 v-结构），
     # 另 2 条无向，故方向类指标有判别意义但不完全。
     if method in PAG_METHODS:

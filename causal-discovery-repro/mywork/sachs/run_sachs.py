@@ -5,7 +5,7 @@ run_sachs.py —— 真实数据实验的批量调度
   · LGES 给定观测数据后的搜索过程是确定性的，不含随机成分，
     官方 src/experiments/sachs.py 也是只调用一次 ges.fit，
     故 LGES（含其两个变体）只运行一次。
-  · LoSAM 的 TDLHD 在 measures 全为 inf 的分支里调用 np.random.choice，
+  · 随机局部搜索方法 在 measures 全为 inf 的分支里调用 np.random.choice，
     且未固定种子；实测同一份数据连续 5 次得到 5 个不同的拓扑序，
     输出边数在 16~18 之间、召回率在 0.53~0.71 之间波动。
   · SDCD 训练含随机初始化，同样每次结果不同。
@@ -16,7 +16,7 @@ run_sachs.py —— 真实数据实验的批量调度
     故同样按 10 次统计。本数据集上十次结果恰好完全一致（见结果文档），
     但方法本身并不可判定为确定性，口径与 lt/run_lt.py 保持一致。
     每个种子配一个不同的 PYTHONHASHSEED，使重复覆盖不同的遍历顺序。
-  · 综上，LoSAM、SDCD 与 DiCoLa 各运行 N_SEEDS 次，报均值与标准差；
+  · 综上，CauScale、SDCD 与 DiCoLa 各运行 N_SEEDS 次，报均值与标准差；
     LGES 与 Hybrid Top-Down 只运行一次。
 
 用法（在任意目录）：
@@ -25,14 +25,14 @@ run_sachs.py —— 真实数据实验的批量调度
     python run_sachs.py                # 全部方法
 
 方法名：
-    lges / lges_safe / losam / sdcd / dicola / hybrid
+    lges / lges_safe / causcale / sdcd / dicola / hybrid
 
 每个方法要在各自的虚拟环境里跑，本脚本负责按方法选择对应解释器，
 并在跑之前删除旧结果文件，避免旧结果冒充本次结果（沿用 1022 的做法）。
 
 预计耗时（单次实测值）：
     lges / lges_safe   0.05 秒
-    losam              约 10 秒
+    causcale              约 10 秒
     sdcd               约 96 秒
     dicola             约 0.02 秒
     hybrid             约 3 秒
@@ -54,16 +54,16 @@ ENVS = r'D:\code\envs'
 PYTHON = {
     'lges': os.path.join(ENVS, 'lges', 'Scripts', 'python.exe'),
     'lges_safe': os.path.join(ENVS, 'lges', 'Scripts', 'python.exe'),
-    'losam': os.path.join(ENVS, 'losam', 'Scripts', 'python.exe'),
+    'causcale': os.path.join(ENVS, 'causcale', 'Scripts', 'python.exe'),
     'sdcd': os.path.join(ENVS, 'sdcd', 'Scripts', 'python.exe'),
     'dicola': os.path.join(ENVS, 'dicola', 'Scripts', 'python.exe'),
     'hybrid': os.path.join(ENVS, 'hybrid', 'Scripts', 'python.exe'),
 }
 
-ALL_METHODS = ['lges', 'lges_safe', 'losam', 'sdcd', 'dicola', 'hybrid']
+ALL_METHODS = ['lges', 'lges_safe', 'causcale', 'sdcd', 'dicola', 'hybrid']
 
 # 含随机成分、需要多次运行的方法
-STOCHASTIC = {'losam', 'sdcd', 'dicola'}
+STOCHASTIC = {'causcale', 'sdcd', 'dicola'}
 
 # 确定性方法：只跑一次，重复没有信息量
 # LGES：ges 包内无随机调用；Hybrid Top-Down：正常路径不触发随机分支。

@@ -1,13 +1,12 @@
 {
-  "status": "ok",
   "dataset": "ecoli70",
   "seed": 3,
-  "runtime": 57.9061,
-  "n_edges_est": 58.0,
-  "n_edges_true": 70.0,
-  "shd": 50.0,
-  "shd_skel": 22.0,
-  "dir_err": 28.0,
+  "runtime": 38.83861799997976,
+  "n_edges_est": 58,
+  "n_edges_true": 70,
+  "shd": 50,
+  "shd_skel": 22,
+  "dir_err": 28,
   "prec": 0.9138,
   "rec": 0.7571,
   "f1": 0.8281,
@@ -16,11 +15,11 @@
   "reversed": 10,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 2.3138,
-    "joint": 15.9453,
-    "refinement": 30.5889,
-    "cpd_calib": 9.0579,
-    "calibration": 39.6468
+    "screening": 0.7852,
+    "joint": 7.4412,
+    "refinement": 28.3739,
+    "cpd_calib": 2.2381,
+    "calibration": 30.612
   },
   "config": {
     "lam_g": 0.01,
@@ -34,7 +33,7 @@
     "calib_steps": 450,
     "lr_calib": 0.012,
     "seed": 3,
-    "torch_threads": 2,
+    "torch_threads": 0,
     "use_screening": true,
     "use_sparse_penalty": true,
     "use_local_hsic": true,
@@ -42,5 +41,6 @@
     "use_refine": true,
     "two_stage": false
   },
+  "status": "ok",
   "tag": "gamma=0.01"
 }

@@ -5,7 +5,7 @@ _make_causcale_result_docx.py —— 生成 CauScale 的实验结果 docx。
 三、评价指标；四、实验结果；五、结论与分析），使四份结果文档风格统一。
 
 表格数据直接读 results/causcale_summary.xlsx，不手抄，避免引入差异。
-未在限定时间内完成的配置（LGES 两个变体、LoSAM）整行不报，
+未在限定时间内完成的配置（LGES 两个变体、CauScale）整行不报，
 与 CauScale 论文对慢基线 excluded 的处理同构。
 
 用法：
@@ -29,19 +29,19 @@ OUT_TMP = os.path.join(HERE, 'CauScale对比实验结果_new.docx')
 XLSX = os.path.join(HERE, 'results', 'causcale_summary.xlsx')
 
 # 表里保留五个方法共六行，顺序与 Excel 的方法顺序一致、与 Light Tunnel 那份的
-# 表格体例一致。LGES 两个变体与 LoSAM 未取得结果，指标格填「未完成（超时）」，
+# 表格体例一致。LGES 两个变体与 CauScale 未取得结果，指标格填「未完成（超时）」，
 # 与 DiCoLa 因指标不适用而填的「—」含义不同，不会混淆。
 NOT_FINISHED = {
     'LGES (ConservativeInsert)': '未完成（超时）',
     'LGES (SafeInsert)': '未完成（超时）',
-    'LoSAM': '未完成（超时）',
+    'CauScale': '未完成（超时）',
 }
 
 # 表格的行顺序：Excel 的汇总表只含有结果的三个方法，这里按固定顺序补全六行。
 ROW_ORDER = [
     'LGES (ConservativeInsert)',
     'LGES (SafeInsert)',
-    'LoSAM',
+    'CauScale',
     'SDCD',
     'DiCoLa',
     'Hybrid Top-Down',
@@ -139,14 +139,14 @@ def main():
         '其余6至17条保持无向。')
     doc.add_paragraph(
         '参与比较的五个方法分别为LGES（NeurIPS 2025，评分式）、'
-        'LoSAM（UAI 2025，基于因果非对称性的方法）、SDCD（ICML 2024，连续优化法）、'
+        'CauScale（ICML 2026，预训练神经因果发现方法）、SDCD（ICML 2024，连续优化法）、'
         'DiCoLa（ICML 2026 oral，约束式）和Hybrid Top-Down（NeurIPS 2024，混合式），'
         '覆盖因果结构发现方法的五个主要类别，均使用作者公开实现。')
     doc.add_paragraph(
         '每个方法在五张独立图上各运行一次，表中数值为五张图上的均值与标准差，'
         '标准差来自图之间不同而非算法重复运行的波动。'
         '单机环境下对每次运行设一小时上限，'
-        'LGES两个变体和LoSAM在该上限内未完成计算，表中相应格记为“未完成（超时）”。')
+        'LGES两个变体和CauScale在该上限内未完成计算，表中相应格记为“未完成（超时）”。')
 
     # 二、评价指标
     doc.add_heading('二、评价指标', level=1)

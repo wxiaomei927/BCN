@@ -5,7 +5,7 @@ run_batch.py —— 三个对比方法批量跑
 本脚本负责逐个调用、收集结果、汇总成 CSV。
 
 耗时说明（本机 CPU 环境实测均值）：
-    LGES 单次约 5 秒，LoSAM 单次约 37 秒，SDCD 单次约 73~96 秒（随 d 增长）。
+    LGES 单次约 5 秒，CauScale 单次约 37 秒，SDCD 单次约 73~96 秒（随 d 增长）。
     SDCD 一度估成单次 11 分钟，那是因为旧版把 ER1 画成了 22 条边（实际是 ER2 密度）；
     修正为官方定义的期望 d 条边后，d=10 单次降到约 73 秒。
     需要一次跑完三个数据集的 SDCD 时，用同目录的 run_all_sdcd.py，它会挂后台并写日志。
@@ -22,20 +22,20 @@ run_batch.py —— 三个对比方法批量跑
 用法：
     python run_batch.py <方法名> <种子数> [数据集名]
 
-    方法名：lges | lges_safe | losam | sdcd | dicola | hybrid
+    方法名：lges | lges_safe | causcale | sdcd | dicola | hybrid
             lges      = LGES (ConservativeInsert)，论文主推变体
             lges_safe = LGES (SafeInsert)，论文另一个变体
             dicola    = DiCoLa（ICML 2026）。输出 PAG 且只输出骨架，
                         SHD 与方向错误对它不适用，CSV 里这两列留空。
             hybrid    = Hybrid Top-Down（NeurIPS 2024）。输出 DAG，
-                        可与 lges / losam / sdcd 同表比较。
+                        可与 lges / causcale / sdcd 同表比较。
     数据集名：d10 | d20 | d30   （默认 d10）
     种子从 1 开始编号。
 
 例：
     python run_batch.py lges 10 d10
     python run_batch.py lges_safe 10 d20
-    python run_batch.py losam 10 d20
+    python run_batch.py causcale 10 d20
     python run_batch.py dicola 10 d10
     python run_batch.py hybrid 10 d10
 """
@@ -54,7 +54,7 @@ RESULTS = os.path.join(MYWORK, 'results')
 ENVS = {
     'lges':     r'D:\code\envs\lges\Scripts\python.exe',
     'lges_safe': r'D:\code\envs\lges\Scripts\python.exe',
-    'losam':    r'D:\code\envs\losam\Scripts\python.exe',
+    'causcale':    r'D:\code\envs\causcale\Scripts\python.exe',
     'sdcd':     r'D:\code\envs\sdcd\Scripts\python.exe',
     'dicola':   r'D:\code\envs\dicola\Scripts\python.exe',
     'hybrid':   r'D:\code\envs\hybrid\Scripts\python.exe',
@@ -84,7 +84,7 @@ def run_one(method, seed, dataset):
 def main():
     if len(sys.argv) < 3:
         print('用法: python run_batch.py <方法名> <种子数> [数据集名]')
-        print('方法名: lges | lges_safe | losam | sdcd | dicola | hybrid')
+        print('方法名: lges | lges_safe | causcale | sdcd | dicola | hybrid')
         print('数据集名: d10 | d20 | d30')
         return
     method, n_seeds = sys.argv[1], int(sys.argv[2])

@@ -1,29 +1,29 @@
 {
   "dataset": "causcale_nl_3",
   "seed": 0,
-  "runtime": 267.1584618091583,
-  "n_edges_est": 262,
+  "runtime": 218.04784409998683,
+  "n_edges_est": 254,
   "n_edges_true": 413,
-  "shd": 235,
-  "shd_skel": 215,
-  "dir_err": 20,
-  "prec": 0.8779,
-  "rec": 0.5569,
-  "f1": 0.6815,
-  "missing": 183,
-  "extra": 32,
-  "reversed": 17,
+  "shd": 231,
+  "shd_skel": 217,
+  "dir_err": 14,
+  "prec": 0.8858,
+  "rec": 0.5448,
+  "f1": 0.6747,
+  "missing": 188,
+  "extra": 29,
+  "reversed": 11,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 3.4621,
-    "joint": 16.3099,
-    "refinement": 240.1452,
-    "cpd_calib": 7.237,
-    "calibration": 247.3822
+    "screening": 1.695,
+    "joint": 14.4375,
+    "refinement": 196.3002,
+    "cpd_calib": 5.614,
+    "calibration": 201.9142
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -41,5 +41,6 @@
     "use_refine": true,
     "two_stage": false
   },
-  "status": "ok"
+  "status": "ok",
+  "tag": "n_components=3"
 }

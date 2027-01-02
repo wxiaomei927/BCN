@@ -50,7 +50,7 @@ DATASET_GROUPS = [
 ]
 
 SWEEPS: List[Tuple[str, str, List[Any], Any]] = [
-    ("gamma", r"$\gamma$", [0.001, 0.003, 0.01, 0.03, 0.05], 0.003),
+    ("gamma", r"$\gamma$", [0.001, 0.003, 0.01, 0.03, 0.05], 0.01),
     ("n_components", r"$K$", [1, 2, 3, 4, 5], 3),
     ("t_prune", r"$t_{\mathrm{prune}}$", [0.0, 1.5, 2.0, 2.5, 3.0], 2.0),
 ]

@@ -1,30 +1,29 @@
 {
-  "status": "ok",
   "dataset": "causcale_nl_3",
   "seed": 4,
-  "runtime": 23.7326,
-  "n_edges_est": 548.0,
-  "n_edges_true": 413.0,
-  "shd": 442.0,
-  "shd_skel": 381.0,
-  "dir_err": 61.0,
-  "prec": 0.5292,
-  "rec": 0.7022,
-  "f1": 0.6035,
-  "missing": 123,
-  "extra": 258,
-  "reversed": 57,
+  "runtime": 21.778789600008167,
+  "n_edges_est": 432,
+  "n_edges_true": 413,
+  "shd": 348,
+  "shd_skel": 297,
+  "dir_err": 51,
+  "prec": 0.6343,
+  "rec": 0.6634,
+  "f1": 0.6485,
+  "missing": 139,
+  "extra": 158,
+  "reversed": 47,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 1.9089,
-    "joint": 15.2342,
+    "screening": 1.736,
+    "joint": 14.3771,
     "refinement": 0.0,
-    "cpd_calib": 6.5883,
-    "calibration": 6.5883
+    "cpd_calib": 5.6644,
+    "calibration": 5.6644
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -42,5 +41,5 @@
     "use_refine": false,
     "two_stage": false
   },
-  "tag": "BCN-nRefine"
+  "status": "ok"
 }

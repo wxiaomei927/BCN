@@ -12,14 +12,14 @@ from plot_style import apply_jos_style, style_bar_axis, save_figure, BAR_COLORS
 def build_figure() -> plt.Figure:
     apply_jos_style()
 
-    datasets = ["LightTunnel", "ECOLI70", "CauScale-NL"]
+    datasets = ["LightTunnel", "ECOLI70", "CauScale"]
     methods = [
         ("LGES", [0.5, 148.6, 3600.0], [False, False, True], BAR_COLORS["blue"]),
-        ("LoSAM", [252.8, 1639.6, 3600.0], [False, False, True], BAR_COLORS["teal"]),
+        ("CauScale", [2.1, 2.4, 3.9], [False, False, False], BAR_COLORS["teal"]),
         ("SDCD", [143.1, 68.2, 73.5], [False, False, False], BAR_COLORS["purple"]),
         ("DiCoLa", [1.6, 1.7, 8.6], [False, False, False], BAR_COLORS["orange"]),
         ("Hybrid Top-Down", [106.1, 98.3, 384.9], [False, False, False], BAR_COLORS["green"]),
-        ("BCN", [29.3, 56.6, 270.6], [False, False, False], BAR_COLORS["red"]),
+        ("BCN", [30.7, 46.3, 184.8], [False, False, False], BAR_COLORS["red"]),
     ]
 
     x = np.arange(len(datasets))

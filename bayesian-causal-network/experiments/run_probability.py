@@ -35,7 +35,7 @@ DEFAULT_DATASETS = ["light_tunnel", "ecoli70"]
 ALL_DATASETS = ["light_tunnel", "ecoli70",
                 "causcale_nl_1", "causcale_nl_2", "causcale_nl_3",
                 "causcale_nl_4", "causcale_nl_5"]
-ALL_METHODS = ["lges", "losam", "sdcd", "dicola", "hybrid"]
+ALL_METHODS = ["lges", "causcale", "sdcd", "dicola", "hybrid"]
 
 # The intervention distribution is only evaluated on ECOLI70: it needs the
 # true mechanism of the data set to sample the reference distribution, and

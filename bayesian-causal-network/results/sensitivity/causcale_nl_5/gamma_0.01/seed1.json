@@ -1,26 +1,25 @@
 {
-  "status": "ok",
   "dataset": "causcale_nl_5",
   "seed": 1,
-  "runtime": 300.2402,
-  "n_edges_est": 217.0,
-  "n_edges_true": 398.0,
-  "shd": 252.0,
-  "shd_skel": 235.0,
-  "dir_err": 17.0,
-  "prec": 0.8756,
-  "rec": 0.4774,
-  "f1": 0.6179,
-  "missing": 208,
+  "runtime": 155.0339621999883,
+  "n_edges_est": 218,
+  "n_edges_true": 398,
+  "shd": 251,
+  "shd_skel": 234,
+  "dir_err": 17,
+  "prec": 0.8761,
+  "rec": 0.4799,
+  "f1": 0.6201,
+  "missing": 207,
   "extra": 27,
   "reversed": 11,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 12.8781,
-    "joint": 61.9684,
-    "refinement": 200.6671,
-    "cpd_calib": 24.7254,
-    "calibration": 225.3925
+    "screening": 1.3589,
+    "joint": 11.8257,
+    "refinement": 136.7859,
+    "cpd_calib": 5.0623,
+    "calibration": 141.8482
   },
   "config": {
     "lam_g": 0.01,
@@ -34,7 +33,7 @@
     "calib_steps": 450,
     "lr_calib": 0.012,
     "seed": 1,
-    "torch_threads": 2,
+    "torch_threads": 0,
     "use_screening": true,
     "use_sparse_penalty": true,
     "use_local_hsic": true,
@@ -42,5 +41,6 @@
     "use_refine": true,
     "two_stage": false
   },
+  "status": "ok",
   "tag": "gamma=0.01"
 }

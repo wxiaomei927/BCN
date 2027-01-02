@@ -1,29 +1,29 @@
 {
   "dataset": "ecoli70",
   "seed": 4,
-  "runtime": 15.729521751403809,
-  "n_edges_est": 102,
+  "runtime": 13.933303099998739,
+  "n_edges_est": 75,
   "n_edges_true": 70,
-  "shd": 83,
-  "shd_skel": 50,
-  "dir_err": 33,
-  "prec": 0.598,
-  "rec": 0.8714,
-  "f1": 0.7093,
-  "missing": 9,
-  "extra": 41,
-  "reversed": 11,
+  "shd": 65,
+  "shd_skel": 37,
+  "dir_err": 28,
+  "prec": 0.72,
+  "rec": 0.7714,
+  "f1": 0.7448,
+  "missing": 16,
+  "extra": 21,
+  "reversed": 10,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 2.5143,
-    "joint": 10.2662,
+    "screening": 0.7834,
+    "joint": 10.4066,
     "refinement": 0.0,
-    "cpd_calib": 2.9484,
-    "calibration": 2.9484
+    "cpd_calib": 2.7431,
+    "calibration": 2.7431
   },
   "config": {
     "lam_g": 0.01,
-    "gamma": 0.003,
+    "gamma": 0.01,
     "n_components": 3,
     "lam_s": 0.01,
     "lam_c": 0.05,
@@ -41,5 +41,6 @@
     "use_refine": false,
     "two_stage": false
   },
-  "status": "ok"
+  "status": "ok",
+  "tag": "t_prune=0"
 }

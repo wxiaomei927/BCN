@@ -53,28 +53,6 @@ def run_lges(X, variant='cons'):
     return np.asarray(est)
 
 
-def run_losam(X, seed=42):
-    """LoSAM 官方实现：先求拓扑序，再经 CAM 剪枝转成邻接矩阵。
-
-    官方 sachs_data_run.py 在此之前会对数据做StandardScaler 标准化，
-    这里的做法与之保持一致（CAM 基于回归，量纲会影响结果）。
-    官方脚本还会从中随机抽取 300 行子样本，本文取全部 853 行观测数据。
-    """
-    from sklearn.preprocessing import StandardScaler
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-
-    # TDLHD 内部在部分环节用 np.random 做无种子调用（见 parallel_aws_AS.py
-    # 中 np.random.choice / np.random.permutation），实测同一份数据连续 5 次调用
-    # 得到 5 个不同的拓扑序，故结果不可复现。这里固定随机种子，使同一种子下
-    # 结果可重复，便于与合成实验（固定 10 个 seed 取均值±标准差）的做法对齐。
-    np.random.seed(seed)
-
-    Xs = StandardScaler().fit_transform(X)
-    order, _roots = P.TDLHD(Xs)
-    return np.asarray(P.cam_prune_from_order(order, Xs))
-
 
 def run_sdcd(X, seed=42):
     """SDCD 官方实现。
@@ -117,7 +95,7 @@ def run_hybrid(X):
     return hybrid_adapter.run_hybrid_top_down(X)
 
 
-RUNNERS = {'losam': run_losam, 'sdcd': run_sdcd,
+RUNNERS = {'sdcd': run_sdcd,
            'hybrid': run_hybrid}
 LGES_VARIANT = {'lges': 'cons', 'lges_safe': 'safe'}
 
@@ -155,7 +133,7 @@ def run_dicola(X):
 def main():
     method = sys.argv[1]
     out_path = sys.argv[2]
-    # 种子仅用于本身含随机性的方法（LoSAM 的 TDLHD、SDCD 的网络初始化）。
+    # 种子仅用于本身含随机性的方法（随机局部搜索方法、SDCD 的网络初始化）。
     # LGES 给定评分函数后是确定性的，不接受种子。
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 42
 
@@ -167,10 +145,6 @@ def main():
     if method in LGES_VARIANT:
         sys.path.insert(0, os.path.join(REPOS, 'lges'))
         import ges.ges  # noqa: F401 预加载，确保不计入 runtime
-    elif method == 'losam':
-        sys.path.insert(0, os.path.join(
-            REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-        import parallel_aws_AS  # noqa: F401
     elif method == 'sdcd':
         sys.path.insert(0, os.path.join(REPOS, 'sdcd'))
         from sdcd.models import SDCD  # noqa: F401
@@ -207,7 +181,7 @@ def main():
         est = RUNNERS[method](X, seed=seed)
     runtime = time.time() - t0
 
-    # 真值用 MEC（CPDAG）：LGES 与 LoSAM 输出的都是等价类代表，
+    # 真值用 MEC（CPDAG）：LGES 与 CauScale 输出的都是等价类代表，
     # 而本数据集的 MEC 中 17 条边全部无向，故 dir_err 恒为 0，
     # 评测区分度落在骨架项。这一点在论文中如实说明。
     if method in PAG_METHODS:

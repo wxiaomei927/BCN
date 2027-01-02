@@ -14,7 +14,7 @@ src/experiments/sachs.py 的 define_sachs_graph() 保持一致。
 
 评测口径为 MEC/CPDAG，而非原 DAG，原因：
     LGES 的 ges.fit() 输出的是 CPDAG（见 ges/ges/main.py 中 fit 的返回值说明），
-    LoSAM 走的 CAM 剪枝同样工作在等价类框架下。而 CPDAG 里的无向边表示
+    参考基准方法 走的 CAM 剪枝同样工作在等价类框架下。而 CPDAG 里的无向边表示
     "该方向在观测数据下不可确定"，不是"方向错误"。若拿 DAG 直接作真值，
     等于对不可确定的方向扣分，会系统性惩罚输出等价类的方法。
     因此真值也取等价类代表（对 17 边 DAG 做 dag_to_cpdag）。

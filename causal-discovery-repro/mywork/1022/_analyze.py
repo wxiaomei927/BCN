@@ -11,7 +11,7 @@ from scipy.stats import wilcoxon
 
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results')
 METHODS = [('lges', 'LGES(Cons)'), ('lges_safe', 'LGES(Safe)'),
-           ('losam', 'LoSAM'), ('sdcd', 'SDCD'), ('dicola', 'DiCoLa'),
+           ('causcale', 'CauScale'), ('sdcd', 'SDCD'), ('dicola', 'DiCoLa'),
            ('hybrid', 'HybridTopDown')]
 DATASETS = ['d10', 'd20', 'd30']
 METRICS = [('shd', 'SHD'), ('shd_skel', '骨架SHD'), ('dir_err', '方向错误'),

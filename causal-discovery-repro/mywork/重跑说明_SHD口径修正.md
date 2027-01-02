@@ -29,12 +29,12 @@ cd /d/code/causal-discovery-repro/mywork/lt
 D:/code/envs/lges/Scripts/python.exe    run_lt.py lges
 D:/code/envs/lges/Scripts/python.exe    run_lt.py lges_safe
 D:/code/envs/hybrid/Scripts/python.exe  run_lt.py hybrid
-D:/code/envs/losam/Scripts/python.exe   run_lt.py losam
+D:/code/envs/causcale/Scripts/python.exe   run_lt.py causcale
 D:/code/envs/sdcd/Scripts/python.exe    run_lt.py sdcd
 ```
 
 DiCoLa 输出 PAG、只有骨架类指标，不受影响，**不用跑**。
-前三条加起来约 3 分钟，后两条是主力（LoSAM 约 48 分钟、SDCD 约 58 分钟）。
+前三条加起来约 3 分钟，后两条是主力（CauScale 约 48 分钟、SDCD 约 58 分钟）。
 
 ### CauScale（约 1.1 小时）
 
@@ -44,7 +44,7 @@ D:/code/envs/sdcd/Scripts/python.exe    run_causcale.py sdcd
 D:/code/envs/hybrid/Scripts/python.exe  run_causcale.py hybrid
 ```
 
-只有这两个方法有结果。LGES 两个变体与 LoSAM 上次已确认超时、无结果，不用跑；
+只有这两个方法有结果。LGES 两个变体与 CauScale 上次已确认超时、无结果，不用跑；
 DiCoLa 是 PAG，不用跑。
 
 注意：`run_causcale.py` 默认跳过已存在的 json，重跑前需先删旧文件：

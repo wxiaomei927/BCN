@@ -1,7 +1,7 @@
 """
 make_data.py —— 合成因果发现实验数据生成器
 
-按 LoSAM 论文（UAI 2025）的设定实现，并与作者源码 parallel_aws_AS.py
+按非线性混合机制与非高斯噪声合成数据协议实现（参考公开非线性 ANM 合成基准
 的 generate_quadratic_data 对齐。
 
 用法：

@@ -208,12 +208,12 @@ def _print_table3_summary() -> None:
         ("causcale_nl", [f"causcale_nl_{k}" for k in range(1, 6)]),
     ]:
         print(f"-- {gname} --", flush=True)
-        for m in ["truth_graph", "lges", "losam", "sdcd", "dicola", "hybrid", "bcn_joint", "bcn_postfit"]:
+        for m in ["truth_graph", "lges", "causcale", "sdcd", "dicola", "hybrid", "bcn_joint", "bcn_postfit"]:
             gn, gr = [], []
             sn_s, sr_s = [], []
             for ds in dlist:
-                if m in ("truth_graph", "lges"):
-                    fn = f"{ds}_truth_graph.json" if m == "truth_graph" else f"{ds}_lges.json"
+                if m in ("truth_graph", "lges", "causcale"):
+                    fn = f"{ds}_truth_graph.json" if m == "truth_graph" else f"{ds}_{m}.json"
                     p = os.path.join(PROB_DIR, fn)
                     if os.path.exists(p):
                         r = json.load(open(p, encoding="utf-8"))
@@ -273,8 +273,8 @@ def main() -> None:
                 }))
         # 2. Baselines
         bdir = os.path.join(RESULTS, "baselines", ds)
-        for m in ("lges", "losam", "sdcd", "dicola", "hybrid"):
-            for s in ([0] if m == "lges" else SEEDS):
+        for m in ("lges", "causcale", "sdcd", "dicola", "hybrid"):
+            for s in ([0] if m in ("lges", "causcale") else SEEDS):
                 suf = "" if s == 0 else f"_seed{s}"
                 jp = os.path.join(PROB_DIR, f"{ds}_{m}{suf}.json")
                 gp = os.path.join(bdir, f"{m}{suf}_graph.npy")

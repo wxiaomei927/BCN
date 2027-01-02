@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "graph_type": "dag",
+  "nll": 22.362974867924503,
+  "test_rmse": 0.6023963352084515,
+  "residual_tc": 10.123244406348881,
+  "n_edges_est": 190,
+  "graph": "ecoli70_causcale_80_graph.npy",
+  "train_split_only": true,
+  "runtime": 16.48
+}

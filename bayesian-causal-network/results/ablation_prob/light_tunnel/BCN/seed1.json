@@ -1,10 +1,33 @@
 {
   "status": "ok",
   "graph_type": "dag",
-  "nll": 13.587764052098304,
-  "residual_tc": 2.7410775933272715,
-  "n_edges_est": 62,
+  "nll": 12.127676814545396,
+  "test_rmse": 0.7379796479114954,
+  "residual_tc": 1.7626020689672282,
+  "n_edges_est": 58,
+  "dataset": "light_tunnel",
   "seed": 1,
-  "graph": "light_tunnel_bcn_seed1_graph.npy",
-  "test_rmse": 0.7616525984820987
+  "use_gmm": true,
+  "tag": "BCN",
+  "train_runtime": 42.874,
+  "config": {
+    "lam_g": 0.01,
+    "gamma": 0.01,
+    "n_components": 3,
+    "lam_s": 0.01,
+    "lam_c": 0.05,
+    "t_prune": 2.0,
+    "hidden": 32,
+    "w_thr": 0.07,
+    "calib_steps": 450,
+    "lr_calib": 0.012,
+    "seed": 1,
+    "torch_threads": 2,
+    "use_screening": true,
+    "use_sparse_penalty": true,
+    "use_local_hsic": true,
+    "use_gmm": true,
+    "use_refine": true,
+    "two_stage": false
+  }
 }

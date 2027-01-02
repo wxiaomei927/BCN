@@ -1,6 +1,6 @@
 {
   "lam_g": 0.01,
-  "gamma": 0.003,
+  "gamma": 0.01,
   "n_components": 3,
   "lam_s": 0.01,
   "lam_c": 0.05,

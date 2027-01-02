@@ -1,9 +1,9 @@
 """Evaluate all 5 structure-only baselines on Table 3 using standard two-stage
 Gaussian Neural ANM CPD fitting (without gifting them BCN's 3-component GMM).
 
-For LGES (which runs in the same environment and previously learned its graph
-on 100% of X.npy), also re-learns the LGES graph strictly on the 80% training
-split x_fit to eliminate 20% test-set structure leakage.
+For deterministic methods LGES and CauScale, re-learns their estimated graphs
+strictly on the 80% training split x_fit to eliminate 20% test-set structure
+leakage.
 
 Outputs are saved cleanly into results/probability_gauss/ alongside BCN's
 existing jointly-learned results in results/probability/.
@@ -16,7 +16,9 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 import os
 import statistics as st
+import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from typing import Any, Dict, List, Tuple
@@ -124,6 +126,53 @@ def _worker_lges_80(task: Dict[str, Any]) -> str:
     return f"[LGES-80 {ds}] NLL={res['nll']:.2f} RMSE={res['test_rmse']:.4f} ({res['runtime']:.1f}s)"
 
 
+def _worker_causcale_80(task: Dict[str, Any]) -> str:
+    _set_threads(task["threads"])
+    from paths import env_python
+    from bcn.cpd import cpdag_to_dag, evaluate_probability
+
+    ds = task["dataset"]
+    out_json = task["out_path"]
+    graph_out = os.path.join(OUT_DIR, f"{ds}_causcale_80_graph.npy")
+    x = _load_x(ds)
+    split = int(0.8 * x.shape[0])
+    xf, xt = x[:split], x[split:]
+
+    t0 = time.perf_counter()
+    if os.path.exists(graph_out) and not task["force"]:
+        est = np.load(graph_out)
+    else:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmpd:
+            x_in = os.path.join(tmpd, "xf.npy")
+            np.save(x_in, xf)
+            code = (
+                "import sys, numpy as np; "
+                f"sys.path.insert(0, {ROOT!r}); "
+                "from baselines.runners import run_causcale; "
+                f"x = np.load({x_in!r}); "
+                "g = run_causcale(x, seed=0); "
+                f"np.save({graph_out!r}, np.asarray(g, dtype=np.int8))"
+            )
+            env = os.environ.copy()
+            env["OMP_NUM_THREADS"] = str(task["threads"])
+            env["MKL_NUM_THREADS"] = str(task["threads"])
+            subprocess.run([env_python("causcale"), "-c", code], check=True, env=env)
+        est = np.load(graph_out)
+
+    dag, gtype = cpdag_to_dag(est)
+    if dag is None:
+        res = {"status": "not_applicable", "graph_type": gtype, "nll": None, "test_rmse": None}
+    else:
+        anm = _fit_gauss_anm(xf, dag, seed=1)
+        res = evaluate_probability(xf, dag, xt, anm=anm, use_gmm=False)
+    res["graph"] = os.path.basename(graph_out)
+    res["train_split_only"] = True
+    res["runtime"] = round(time.perf_counter() - t0, 2)
+    _atomic_write(out_json, res)
+    return f"[CauScale-80 {ds}] NLL={res['nll']:.2f} RMSE={res['test_rmse']:.4f} ({res['runtime']:.1f}s)"
+
+
 def _worker_gauss_baseline(task: Dict[str, Any]) -> str:
     _set_threads(task["threads"])
     from bcn.cpd import cpdag_to_dag, evaluate_probability
@@ -165,12 +214,12 @@ def _print_summary() -> None:
         ("causcale_nl", [f"causcale_nl_{k}" for k in range(1, 6)]),
     ]:
         print(f"-- {gname} --", flush=True)
-        for m in ["lges", "losam", "sdcd", "dicola", "hybrid", "bcn_joint"]:
+        for m in ["lges", "causcale", "sdcd", "dicola", "hybrid", "bcn_joint"]:
             gn, gr = [], []
             sn_s, sr_s = [], []
             for ds in dlist:
-                if m == "lges":
-                    p = os.path.join(OUT_DIR, f"{ds}_lges.json")
+                if m in ("lges", "causcale"):
+                    p = os.path.join(OUT_DIR, f"{ds}_{m}.json")
                     if os.path.exists(p):
                         r = json.load(open(p, encoding="utf-8"))
                         if r.get("status") == "ok" and r.get("nll") is not None:
@@ -233,8 +282,16 @@ def main() -> None:
                     "force": args.force, "label": f"lges-80 {ds}",
                 }))
 
+        # CauScale strictly on 80% split across all 7 datasets
+        cs_out = os.path.join(OUT_DIR, f"{ds}_causcale.json")
+        if args.force or not os.path.exists(cs_out):
+            tasks.append((_worker_causcale_80, {
+                "dataset": ds, "out_path": cs_out, "threads": args.threads,
+                "force": args.force, "label": f"causcale-80 {ds}",
+            }))
+
         bdir = os.path.join(RESULTS, "baselines", ds)
-        for m in ("losam", "sdcd", "dicola", "hybrid"):
+        for m in ("sdcd", "dicola", "hybrid"):
             for s in SEEDS:
                 suf = "" if s == 0 else f"_seed{s}"
                 gp = os.path.join(bdir, f"{m}{suf}_graph.npy")

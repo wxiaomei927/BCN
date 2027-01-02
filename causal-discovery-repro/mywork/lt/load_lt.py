@@ -23,7 +23,7 @@ load_lt.py —— Causal Chamber light tunnel 数据加载与真值图构造
 
 为什么只用 20 个变量的子图（而不是官方 38 变量全图）：
     官方全图 38 节点 57 边，候选边 703 条，比已实测会失败的 MAGIC-NIAB（44 节点 66 边）
-    更稠密，LoSAM 的 CAM 剪枝必然失效。
+    更稠密，基于回归剪枝的方法必然失效。
     故取论文因果发现案例（任务 a1）所用的那 20 个变量——与官方 notebook
     case_studies/causal_discovery_iid.ipynb 第 14 单元的变量列表完全一致，
     也与 TSCD、DAG-FM、I-FLOP、FoundCause 四篇使用该数据集的论文口径一致。
@@ -62,7 +62,7 @@ SUBGRAPH_VARS = [
 N_NODES = 20
 N_EDGES = 39
 
-# 观测数据的行数。官方参考实验有 10000 行，全量用会让 LoSAM 不可行：
+# 观测数据的行数。官方参考实验有 10000 行，全量用会让 CauScale 不可行：
 # 其 TDLHD 排序里的 HSIC/KCI 检验每次要建 n×n 核矩阵（n=10000 时单个 763 MB），
 # 耗时约 O(n^1.7)，实测 20 变量 10000 行时排序阶段 590 秒仍未跑完。
 # 取 3000 行是使五个方法都能在可接受时间内跑完的折中，
@@ -89,7 +89,7 @@ def load_data(n_rows=None, seed=0, standardize=True):
 
         标准化不改变变量间的依赖结构（仿射变换对每个变量独立进行），
         故真值图不受影响，评测指标可比。
-        LoSAM 内部本来就会做 StandardScaler，LGES 用的是 GaussObsL0Pen
+        CauScale 内部本来就会做 StandardScaler，LGES 用的是 GaussObsL0Pen
         评分（其内部自带标准化），两者不受影响。
     """
     df = pd.read_csv(DATA_FILE)
@@ -124,7 +124,7 @@ def dag_to_mec(W):
     """DAG -> 马尔可夫等价类代表（CPDAG）。
 
     与 Sachs 实验用同一套口径（见 load_sachs.py 的说明）：
-    输出等价类代表的方法（LGES、LoSAM 的 CAM 剪枝）不该被拿 DAG 直接扣方向分。
+    输出等价类代表的方法（LGES、基于回归剪枝的方法）不该被拿 DAG 直接扣方向分。
     真值图是数据集的属性，故固定成一份数据文件随数据集分发，
     不依赖哪个方法的环境先跑。
     """

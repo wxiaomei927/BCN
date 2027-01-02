@@ -28,7 +28,7 @@ import evaluate
 
 
 # 一个数据集 = 一组生成参数。本轮只扫节点维度 d，其余全部固定。
-# 密度写ER1：LoSAM 论文附录 G.1 定义 ER1 为"期望 d 条边"，是随 d 变化的比例，
+# 密度写ER1：常用随机图密度定义 定义 ER1 为"期望 d 条边"，是随 d 变化的比例，
 # 不是固定边数，所以 d=15 时 ER1 自动变成期望 15 条边。
 DATASETS = {
     'd10': dict(density='ER1', noise='gaussian', linear_ratio=0.5, d=10, n=1000),
@@ -45,13 +45,6 @@ def run_lges(X):
     return np.asarray(est)
 
 
-def run_losam(X):
-    sys.path.insert(0, os.path.join(
-        REPOS, 'losam', 'UAI2025SupplementalMaterial', 'Experimental Code'))
-    import parallel_aws_AS as P
-    order, _roots = P.TDLHD(X)
-    return np.asarray(P.cam_prune_from_order(order, X))
-
 
 def run_sdcd(X):
     sys.path.insert(0, os.path.join(REPOS, 'sdcd'))
@@ -65,7 +58,7 @@ def run_sdcd(X):
     return np.asarray(model.get_adjacency_matrix())
 
 
-RUNNERS = {'lges': run_lges, 'losam': run_losam, 'sdcd': run_sdcd}
+RUNNERS = {'lges': run_lges, 'sdcd': run_sdcd}
 
 
 def main():

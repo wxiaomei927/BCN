@@ -1,13 +1,12 @@
 {
-  "status": "ok",
   "dataset": "light_tunnel",
   "seed": 4,
-  "runtime": 53.0648,
-  "n_edges_est": 29.0,
-  "n_edges_true": 39.0,
-  "shd": 38.0,
-  "shd_skel": 28.0,
-  "dir_err": 10.0,
+  "runtime": 28.488692300015828,
+  "n_edges_est": 29,
+  "n_edges_true": 39,
+  "shd": 38,
+  "shd_skel": 28,
+  "dir_err": 10,
   "prec": 0.6897,
   "rec": 0.5128,
   "f1": 0.5882,
@@ -16,11 +15,11 @@
   "reversed": 8,
   "lost_directed": 0,
   "stage_times": {
-    "screening": 1.8993,
-    "joint": 8.9124,
-    "refinement": 31.0842,
-    "cpd_calib": 11.1689,
-    "calibration": 42.253
+    "screening": 0.7966,
+    "joint": 4.6274,
+    "refinement": 19.3599,
+    "cpd_calib": 3.7046,
+    "calibration": 23.0645
   },
   "config": {
     "lam_g": 0.01,
@@ -34,7 +33,7 @@
     "calib_steps": 450,
     "lr_calib": 0.012,
     "seed": 4,
-    "torch_threads": 2,
+    "torch_threads": 0,
     "use_screening": true,
     "use_sparse_penalty": true,
     "use_local_hsic": true,
@@ -42,5 +41,6 @@
     "use_refine": true,
     "two_stage": false
   },
+  "status": "ok",
   "tag": "gamma=0.01"
 }

@@ -24,7 +24,7 @@ NAME2CSV = {
     'LGES(Safe)': 'lges_safe',
     'LGES (ConservativeInsert)': 'lges',
     'LGES (SafeInsert)': 'lges_safe',
-    'LoSAM': 'losam',
+    'CauScale': 'causcale',
     'SDCD': 'sdcd',
     'DiCoLa': 'dicola',
     'Hybrid Top-Down': 'hybrid',
@@ -215,7 +215,7 @@ if __name__ == '__main__':
                      'Sachs蛋白信号网络对比实验结果.docx'),
         'sachs docx', 'sachs', ['sachs'], COLS_SACHS)
 
-    sheets6 = ['LGES(Cons)', 'LGES(Safe)', 'LoSAM', 'SDCD', 'DiCoLa', 'HybridTopDown']
+    sheets6 = ['LGES(Cons)', 'LGES(Safe)', 'CauScale', 'SDCD', 'DiCoLa', 'HybridTopDown']
 
     total += check_xlsx(
         os.path.join(WORK, '1022', 'results', '因果发现实验结果.xlsx'),
